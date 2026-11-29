@@ -120,6 +120,8 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8"):
                     first = False
                     if char == "\ufeff":
                         continue
+                if char == "\x00":
+                    raise ValueError("CSV headers must not contain NUL characters.")
                 chars.append(char)
                 if char == "\r":
                     following = source.read(1)
