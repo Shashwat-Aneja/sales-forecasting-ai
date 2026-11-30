@@ -423,6 +423,9 @@ def summarize_forecast(history, predicted_sales, backtest_periods=1000, non_nega
     fit_model = LinearRegression()
     centered_months = history[["month"]] - float(history["month"].min())
     _fit_scaled_trend(fit_model, centered_months, history["sales"])
+    slope = float(fit_model.coef_[0]) * fit_model._forecast_target_scale
+    if not math.isfinite(slope):
+        raise ValueError("Fitted monthly sales slope exceeds the supported numeric range.")
     residuals = history["sales"].to_numpy(dtype=float) - _predict_scaled_trend(fit_model, centered_months)
     fit_mae = _stable_mean(np.abs(residuals))
     fit_rmse = _stable_rmse(residuals)
@@ -441,6 +444,7 @@ def summarize_forecast(history, predicted_sales, backtest_periods=1000, non_nega
         "historical_average": _stable_mean(history["sales"].to_numpy(dtype=float)),
         "predicted_sales": float(predicted_sales),
         "trend": trend,
+        "monthly_trend_slope": slope,
         "historical_fit_mae": fit_mae,
         "historical_fit_rmse": fit_rmse,
     }
