@@ -1,3 +1,5 @@
+from contextlib import contextmanager, ExitStack
+import stat
 import hashlib
 import hmac
 import zlib
@@ -71,6 +73,32 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
     return io.BytesIO(raw)
 
 
+@contextmanager
+def _local_csv_source(source):
+    if not isinstance(source, (str, os.PathLike)) or (isinstance(source, str) and "://" in source):
+        yield source
+        return
+    source = os.path.expanduser(os.fspath(source))
+    descriptor = os.open(source, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    with ExitStack() as stack:
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise ValueError("CSV input must be a regular file.")
+            raw = stack.enter_context(os.fdopen(descriptor, "rb"))
+            descriptor = None
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+        suffix = Path(source).suffix.lower()
+        if suffix == ".gz":
+            raw = stack.enter_context(gzip.GzipFile(fileobj=raw))
+        elif suffix == ".bz2":
+            raw = stack.enter_context(bz2.BZ2File(raw))
+        elif suffix == ".xz":
+            raw = stack.enter_context(lzma.LZMAFile(raw))
+        yield raw
+
+
 def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, **options):
     if not isinstance(skip_initial_space, bool):
         raise ValueError("skip_initial_space must be a boolean.")
@@ -84,23 +112,28 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
         if "nrows" in options:
             raise ValueError("Do not combine nrows and max_rows.")
         options["nrows"] = max_rows + 1
-    if expected_sha256 is not None:
-        if not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in expected_sha256):
-            raise ValueError("expected_sha256 must be a 64-character hexadecimal digest.")
-        csv_file = _snapshot_csv_input(csv_file, max_bytes if max_bytes is not None else 64 * 1024 * 1024, encoding)
-        actual = hashlib.sha256(csv_file.getbuffer()).hexdigest()
-        if not hmac.compare_digest(actual, expected_sha256.lower()):
-            raise ValueError("CSV input SHA-256 does not match the expected digest.")
-    elif max_bytes is not None:
-        csv_file = _snapshot_csv_input(csv_file, max_bytes, encoding)
-    _reject_duplicate_headers(csv_file, delimiter, encoding=encoding, skip_initial_space=skip_initial_space)
-    try:
-        frame = pd.read_csv(csv_file, **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
-    except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
-        raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
-    if max_rows is not None and len(frame) > max_rows:
-        raise ValueError("CSV input exceeds the configured row limit.")
-    return frame
+    if max_bytes is not None and (isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= 64 * 1024 * 1024):
+        raise ValueError("max_bytes must be an integer from 1 to 67108864.")
+    if expected_sha256 is not None and (not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in expected_sha256)):
+        raise ValueError("expected_sha256 must be a 64-character hexadecimal digest.")
+    with _local_csv_source(csv_file) as csv_file:
+        if expected_sha256 is not None:
+            if not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in expected_sha256):
+                raise ValueError("expected_sha256 must be a 64-character hexadecimal digest.")
+            csv_file = _snapshot_csv_input(csv_file, max_bytes if max_bytes is not None else 64 * 1024 * 1024, encoding)
+            actual = hashlib.sha256(csv_file.getbuffer()).hexdigest()
+            if not hmac.compare_digest(actual, expected_sha256.lower()):
+                raise ValueError("CSV input SHA-256 does not match the expected digest.")
+        elif max_bytes is not None:
+            csv_file = _snapshot_csv_input(csv_file, max_bytes, encoding)
+        _reject_duplicate_headers(csv_file, delimiter, encoding=encoding, skip_initial_space=skip_initial_space)
+        try:
+            frame = pd.read_csv(csv_file, **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
+        except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
+            raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
+        if max_rows is not None and len(frame) > max_rows:
+            raise ValueError("CSV input exceeds the configured row limit.")
+        return frame
 
 
 def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_initial_space=False):
