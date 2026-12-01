@@ -157,7 +157,7 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 raise ValueError("CSV input SHA-256 does not match the expected digest.")
         elif max_bytes is not None:
             csv_file = _snapshot_csv_input(csv_file, max_bytes, encoding)
-        _reject_duplicate_headers(csv_file, delimiter, encoding=encoding, skip_initial_space=skip_initial_space)
+        _reject_duplicate_headers(csv_file, delimiter, encoding=encoding, skip_initial_space=skip_initial_space, max_rows=max_rows)
         try:
             frame = pd.read_csv(csv_file, **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
@@ -168,7 +168,61 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
         return frame
 
 
-def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_initial_space=False):
+def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial_space=False, quotechar=chr(34)):
+    # Count syntax, not field contents: csv.reader imposes a process-global
+    # field-size limit that must continue to apply only to the header.
+    state = "start"
+    fields = 1
+    count = 0
+    nonblank = False
+    skip_lf = False
+    def finish():
+        nonlocal count
+        if nonblank:
+            if fields != len(headers):
+                raise ValueError("CSV data records must have the same number of fields as the header.")
+            count += 1
+            if max_rows is not None and count > max_rows:
+                raise ValueError("CSV input exceeds the configured row limit.")
+    for line in lines:
+        for char in line:
+            if skip_lf:
+                skip_lf = False
+                if char == "\n":
+                    continue
+            if state == "quoted":
+                if char == quotechar:
+                    state = "afterquote"
+                continue
+            if char in "\r\n":
+                finish()
+                state, fields, nonblank = "start", 1, False
+                skip_lf = char == "\r"
+                continue
+            if not char.isspace():
+                nonblank = True
+            if state == "afterquote":
+                if char == quotechar:
+                    state = "quoted"
+                    continue
+                if char != delimiter:
+                    raise csv.Error("Expected delimiter after closing quote")
+            elif state == "start":
+                if skip_initial_space and char == " ":
+                    continue
+                if char == quotechar:
+                    state = "quoted"
+                    continue
+            if char == delimiter:
+                fields += 1
+                state = "start"
+            else:
+                state = "unquoted"
+    if state == "quoted":
+        raise csv.Error("Unexpected end of quoted record")
+    finish()
+
+def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_initial_space=False, max_rows=None):
     """Inspect original UTF-8 CSV headers without taking ownership of streams."""
     def header_lines(source):
         # csv.reader needs physical lines even for StringIO objects whose default
@@ -213,7 +267,10 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         opener = {".gz": gzip.open, ".bz2": bz2.open, ".xz": lzma.open}.get(Path(csv_file).suffix, open)
         try:
             with opener(csv_file, mode="rt", encoding=encoding, newline="") as source:
-                headers = next(csv.reader(header_lines(source), delimiter=delimiter, skipinitialspace=skip_initial_space), [])
+                lines = header_lines(source)
+                records = csv.reader(lines, delimiter=delimiter, skipinitialspace=skip_initial_space, strict=True)
+                headers = next(records, [])
+                _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
     else:
@@ -223,7 +280,10 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         binary = isinstance(csv_file.read(0), bytes)
         source = io.TextIOWrapper(csv_file, encoding=encoding, newline="") if binary else csv_file
         try:
-            headers = next(csv.reader(header_lines(source), delimiter=delimiter, skipinitialspace=skip_initial_space), [])
+            lines = header_lines(source)
+            records = csv.reader(lines, delimiter=delimiter, skipinitialspace=skip_initial_space, strict=True)
+            headers = next(records, [])
+            _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         finally:
