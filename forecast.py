@@ -124,7 +124,9 @@ def _rename_input_columns(frame, column_map):
     return frame
 
 
-def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, **options):
+def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), **options):
+    if quotechar not in (chr(34), chr(39)):
+        raise ValueError("quotechar must be a single or double quote.")
     column_map = _validate_column_map(column_map)
     if column_map:
         options = dict(options)
@@ -157,9 +159,9 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 raise ValueError("CSV input SHA-256 does not match the expected digest.")
         elif max_bytes is not None:
             csv_file = _snapshot_csv_input(csv_file, max_bytes, encoding)
-        _reject_duplicate_headers(csv_file, delimiter, encoding=encoding, skip_initial_space=skip_initial_space)
+        _reject_duplicate_headers(csv_file, delimiter, encoding=encoding, skip_initial_space=skip_initial_space, max_rows=max_rows, quotechar=quotechar)
         try:
-            frame = pd.read_csv(csv_file, **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
+            frame = pd.read_csv(csv_file, **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         frame = _rename_input_columns(frame, column_map)
@@ -168,7 +170,61 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
         return frame
 
 
-def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_initial_space=False):
+def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial_space=False, quotechar=chr(34)):
+    # Count syntax, not field contents: csv.reader imposes a process-global
+    # field-size limit that must continue to apply only to the header.
+    state = "start"
+    fields = 1
+    count = 0
+    nonblank = False
+    skip_lf = False
+    def finish():
+        nonlocal count
+        if nonblank:
+            if fields != len(headers):
+                raise ValueError("CSV data records must have the same number of fields as the header.")
+            count += 1
+            if max_rows is not None and count > max_rows:
+                raise ValueError("CSV input exceeds the configured row limit.")
+    for line in lines:
+        for char in line:
+            if skip_lf:
+                skip_lf = False
+                if char == "\n":
+                    continue
+            if state == "quoted":
+                if char == quotechar:
+                    state = "afterquote"
+                continue
+            if char in "\r\n":
+                finish()
+                state, fields, nonblank = "start", 1, False
+                skip_lf = char == "\r"
+                continue
+            if not char.isspace():
+                nonblank = True
+            if state == "afterquote":
+                if char == quotechar:
+                    state = "quoted"
+                    continue
+                if char != delimiter:
+                    raise csv.Error("Expected delimiter after closing quote")
+            elif state == "start":
+                if skip_initial_space and char == " ":
+                    continue
+                if char == quotechar:
+                    state = "quoted"
+                    continue
+            if char == delimiter:
+                fields += 1
+                state = "start"
+            else:
+                state = "unquoted"
+    if state == "quoted":
+        raise csv.Error("Unexpected end of quoted record")
+    finish()
+
+def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_initial_space=False, max_rows=None, quotechar=chr(34)):
     """Inspect original UTF-8 CSV headers without taking ownership of streams."""
     def header_lines(source):
         # csv.reader needs physical lines even for StringIO objects whose default
@@ -213,7 +269,10 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         opener = {".gz": gzip.open, ".bz2": bz2.open, ".xz": lzma.open}.get(Path(csv_file).suffix, open)
         try:
             with opener(csv_file, mode="rt", encoding=encoding, newline="") as source:
-                headers = next(csv.reader(header_lines(source), delimiter=delimiter, skipinitialspace=skip_initial_space), [])
+                lines = header_lines(source)
+                records = csv.reader(lines, delimiter=delimiter, skipinitialspace=skip_initial_space, quotechar=quotechar, strict=True)
+                headers = next(records, [])
+                _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
     else:
@@ -223,13 +282,18 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         binary = isinstance(csv_file.read(0), bytes)
         source = io.TextIOWrapper(csv_file, encoding=encoding, newline="") if binary else csv_file
         try:
-            headers = next(csv.reader(header_lines(source), delimiter=delimiter, skipinitialspace=skip_initial_space), [])
+            lines = header_lines(source)
+            records = csv.reader(lines, delimiter=delimiter, skipinitialspace=skip_initial_space, quotechar=quotechar, strict=True)
+            headers = next(records, [])
+            _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         finally:
             if binary:
                 source.detach()
             csv_file.seek(position)
+    if any(not name.strip() for name in headers):
+        raise ValueError("CSV column names must not be empty or whitespace-only.")
     if len(headers) != len(set(headers)):
         raise ValueError("CSV column names must be unique; duplicate headers are ambiguous.")
 
@@ -300,9 +364,9 @@ def validate_history(history, minimum_rows=2):
     return ordered.sort_values("month").reset_index(drop=True)
 
 
-def load_sales_history(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None):
+def load_sales_history(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34)):
     """Load and validate monthly sales data, returning it in month order."""
-    frame = _read_csv_input(csv_file, delimiter, **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}))
+    frame = _read_csv_input(csv_file, delimiter, **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}))
     return validate_history(frame)
 
 
@@ -466,11 +530,11 @@ def select_history_window(history, lookback_periods=None):
     return history, available
 
 
-def forecast_sales(csv_file, horizon=1, delimiter=",", lookback_periods=None, backtest_periods=1000, max_rows=None, non_negative=False, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None):
+def forecast_sales(csv_file, horizon=1, delimiter=",", lookback_periods=None, backtest_periods=1000, max_rows=None, non_negative=False, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34)):
     if not isinstance(non_negative, bool):
         raise ValueError("non_negative must be a boolean.")
     try:
-        history = load_sales_history(csv_file, **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
+        history = load_sales_history(csv_file, **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
         history, available = select_history_window(history, lookback_periods)
         forecast = predict_sales_horizon(history, periods=horizon, **({"non_negative": True} if non_negative else {}))
         predicted_sales = float(forecast["predicted_sales"].iloc[0])
@@ -544,6 +608,7 @@ def main(argv=None):
     parser.add_argument("--expect-input-sha256", help="Require the main CSV input to match this SHA-256 of decompressed bytes")
     parser.add_argument("--skip-initial-space", action="store_true", help="Ignore spaces after delimiters consistently in headers and data")
     parser.add_argument("--rename-column", action="append", default=[], metavar="SOURCE=TARGET", help="Map supplier column names to canonical names; repeatable")
+    parser.add_argument("--quotechar", choices=(chr(34),chr(39)), default=chr(34), help="Input CSV quoting character; output dialect is unchanged")
     args = parser.parse_args(argv)
     args.column_map = {}
     for specification in args.rename_column:
@@ -561,7 +626,7 @@ def main(argv=None):
     if args.json or args.output:
         import json
         try:
-            history = load_sales_history(args.csv_file, **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
+            history = load_sales_history(args.csv_file, **({"quotechar": args.quotechar} if args.quotechar != chr(34) else {}), **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
             history, available = select_history_window(history, args.lookback_periods)
             result = predict_sales_horizon(history, args.horizon, **({"non_negative": True} if args.non_negative else {}))
             payload = {"forecast": result.to_dict(orient="records"), "summary": summarize_forecast(history, result["predicted_sales"].iloc[0], **({"non_negative": True} if args.non_negative else {}), **({"backtest_periods": args.backtest_periods} if args.backtest_periods != 1000 else {}))}
@@ -576,7 +641,7 @@ def main(argv=None):
             return 0
         except (OSError, pd.errors.ParserError, ValueError) as exc:
             parser.exit(1, f"Error: {exc}\n")
-    return 0 if forecast_sales(args.csv_file, **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), horizon=args.horizon, **({"non_negative": True} if args.non_negative else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}), **({"lookback_periods": args.lookback_periods} if args.lookback_periods is not None else {}), **({"backtest_periods": args.backtest_periods} if args.backtest_periods != 1000 else {})) is not None else 1
+    return 0 if forecast_sales(args.csv_file, **({"quotechar": args.quotechar} if args.quotechar != chr(34) else {}), **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), horizon=args.horizon, **({"non_negative": True} if args.non_negative else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}), **({"lookback_periods": args.lookback_periods} if args.lookback_periods is not None else {}), **({"backtest_periods": args.backtest_periods} if args.backtest_periods != 1000 else {})) is not None else 1
 
 
 if __name__ == "__main__":
