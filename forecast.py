@@ -230,6 +230,8 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if binary:
                 source.detach()
             csv_file.seek(position)
+    if any(not name.strip() for name in headers):
+        raise ValueError("CSV column names must not be empty or whitespace-only.")
     if len(headers) != len(set(headers)):
         raise ValueError("CSV column names must be unique; duplicate headers are ambiguous.")
 
