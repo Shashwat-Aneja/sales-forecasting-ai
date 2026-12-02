@@ -201,7 +201,7 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                 state, fields, nonblank = "start", 1, False
                 skip_lf = char == "\r"
                 continue
-            if not char.isspace():
+            if char not in " \t\r\n":
                 nonblank = True
             if state == "afterquote":
                 if char == quotechar:
