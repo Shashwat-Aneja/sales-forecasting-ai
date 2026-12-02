@@ -2,6 +2,7 @@ from contextlib import contextmanager, ExitStack
 import stat
 import hashlib
 import hmac
+import zipfile
 import zlib
 import gzip
 import bz2
@@ -96,7 +97,21 @@ def _local_csv_source(source):
             raw = stack.enter_context(bz2.BZ2File(raw))
         elif suffix == ".xz":
             raw = stack.enter_context(lzma.LZMAFile(raw))
-        yield raw
+        elif suffix == ".zip":
+            try:
+                archive = stack.enter_context(zipfile.ZipFile(raw))
+                members = [member for member in archive.infolist() if not member.is_dir()]
+                if len(members) != 1:
+                    raise ValueError("ZIP CSV input must contain exactly one regular member.")
+                if members[0].flag_bits & 1:
+                    raise ValueError("Encrypted ZIP CSV input is not supported.")
+                raw = stack.enter_context(archive.open(members[0]))
+            except (zipfile.BadZipFile, NotImplementedError) as exc:
+                raise ValueError("ZIP CSV input is corrupt or uses unsupported compression.") from exc
+        try:
+            yield raw
+        except zipfile.BadZipFile as exc:
+            raise ValueError("ZIP CSV input is corrupt or incomplete.") from exc
 
 
 def _validate_column_map(column_map):
