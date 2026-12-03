@@ -119,6 +119,8 @@ def _validate_column_map(column_map):
         return {}
     if not isinstance(column_map, dict) or any(not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip() for k, v in column_map.items()):
         raise ValueError("column_map must map non-empty source names to non-empty destination names.")
+    if any("\x00" in name for pair in column_map.items() for name in pair):
+        raise ValueError("Column mapping names must not contain NUL characters.")
     if len(set(column_map.values())) != len(column_map):
         raise ValueError("Column mapping destinations must be unique.")
     return dict(column_map)
