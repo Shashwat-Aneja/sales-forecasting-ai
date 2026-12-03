@@ -137,3 +137,7 @@ Input CSV dialects can use `--quotechar "'"` (single quote) or the default doubl
 Local `.zip` CSV inputs now support exactly one non-directory member (optional directory entries are ignored), with no extraction. Header/record validation, byte limits and expected SHA-256 apply to the decompressed member. Empty/multi-file/encrypted archives fail explicitly; corrupt ZIP errors are controlled. Archive member names never become local output paths.
 
 `--decimal ,` / `decimal=","` supports supplier numeric columns using comma decimals, commonly combined with `--delimiter ";"`. The default is a dot. Input bytes, column names and identifier converters remain literal; pandas performs numeric inference using the selected mark. Comparison/scoring files share the dialect. This does not parse thousands separators or rewrite output formatting.
+
+`--strip-headers` / `strip_headers=True` trims surrounding supplier column-name whitespace before aliases, dtypes and identifier converters apply. Mapping source names refer to trimmed names. Collisions after trimming fail explicitly; default headers stay literal. Comparison/scoring inputs share the option. Raw byte/digest and structural checks still operate on the original input. Column mappings cannot introduce NUL characters.
+
+Header trimming requires inspectable local file paths or seekable streams; URL inputs fail with a controlled error before pandas network I/O when this option is selected.
