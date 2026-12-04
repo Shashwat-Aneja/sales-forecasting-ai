@@ -141,3 +141,5 @@ Local `.zip` CSV inputs now support exactly one non-directory member (optional d
 `--strip-headers` / `strip_headers=True` trims surrounding supplier column-name whitespace before aliases, dtypes and identifier converters apply. Mapping source names refer to trimmed names. Collisions after trimming fail explicitly; default headers stay literal. Comparison/scoring inputs share the option. Raw byte/digest and structural checks still operate on the original input. Column mappings cannot introduce NUL characters.
 
 Header trimming requires inspectable local file paths or seekable streams; URL inputs fail with a controlled error before pandas network I/O when this option is selected.
+
+`--input-compression gzip|bz2|xz|none|infer` / `compression=...` overrides local file decompression when suffixes are absent or misleading. `infer` preserves existing behavior; `none` (or Python `None`) treats local bytes as plain CSV. Explicit decompression requires local paths; caller streams remain caller-owned and should already be decompressed. Byte/digest admission continues to cover decompressed input.
