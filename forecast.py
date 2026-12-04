@@ -7,6 +7,7 @@ import zlib
 import gzip
 import bz2
 import lzma
+import codecs
 import io
 import csv
 import tempfile
@@ -31,20 +32,31 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
         chunks = []
         units = 0
         kind = None
+        encoder = None
         while units <= max_bytes:
             chunk = source.read(min(65536, max_bytes + 1 - units))
             if not isinstance(chunk, (str, bytes)):
                 raise ValueError("CSV stream read must return bytes or text.")
             if kind is not None and type(chunk) is not kind:
                 raise ValueError("CSV stream read type must be consistent.")
-            kind = type(chunk)
+            if kind is None:
+                kind = type(chunk)
+                if isinstance(chunk, str):
+                    encoder = codecs.getincrementalencoder(encoding)()
             if not chunk:
                 break
-            chunks.append(chunk)
-            units += len(chunk)
-        # Encode text once so codecs with BOMs do not insert one per chunk.
-        raw = ("".join(chunks).encode(encoding) if kind is str else b"".join(chunks))
-        return raw
+            encoded = encoder.encode(chunk, final=False) if encoder is not None else chunk
+            units += len(encoded)
+            if units > max_bytes:
+                raise ValueError("CSV input exceeds the configured decompressed byte limit.")
+            chunks.append(encoded)
+        if encoder is not None:
+            tail = encoder.encode("", final=True)
+            units += len(tail)
+            chunks.append(tail)
+        if units > max_bytes:
+            raise ValueError("CSV input exceeds the configured decompressed byte limit.")
+        return b"".join(chunks)
     if isinstance(csv_file, (str, os.PathLike)):
         path = Path(csv_file)
         if not path.is_file():
