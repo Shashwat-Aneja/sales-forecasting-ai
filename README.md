@@ -143,3 +143,5 @@ Local `.zip` CSV inputs now support exactly one non-directory member (optional d
 Header trimming requires inspectable local file paths or seekable streams; URL inputs fail with a controlled error before pandas network I/O when this option is selected.
 
 `--input-compression gzip|bz2|xz|none|infer` / `compression=...` overrides local file decompression when suffixes are absent or misleading. `infer` preserves existing behavior; `none` (or Python `None`) treats local bytes as plain CSV. Explicit decompression requires local paths; caller streams remain caller-owned and should already be decompressed. Byte/digest admission continues to cover decompressed input.
+
+`--max-input-columns N` / `max_columns=N` admits raw headers with at most N columns (1..10000), before body scanning, aliases or pandas. Comparison/scoring inputs share the bound. URL inputs cannot provide this local admission check and fail explicitly. This is header-width admission after reading the header, not a byte/memory limit for the header itself; pair with byte budgets when needed.
