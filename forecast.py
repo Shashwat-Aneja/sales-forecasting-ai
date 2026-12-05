@@ -282,13 +282,26 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
     def header_lines(source):
         # csv.reader needs physical lines even for StringIO objects whose default
         # iterator does not recognize CR-only records. Preserve quoted newlines.
+        # Buffer provider reads; retain the existing character state machine so
+        # CR-only records and quoted physical newlines keep identical semantics.
+        characters = iter(())
+        def read_char():
+            nonlocal characters
+            while True:
+                char = next(characters, None)
+                if char is not None:
+                    return char
+                chunk = source.read(65536)
+                if not chunk:
+                    return ""
+                characters = iter(chunk)
         pending = ""
         first = True
         started = False
         while True:
             chars = []
             while True:
-                char = pending or source.read(1)
+                char = pending or read_char()
                 pending = ""
                 if not char:
                     break
@@ -300,7 +313,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                     raise ValueError("CSV headers must not contain NUL characters.")
                 chars.append(char)
                 if char == "\r":
-                    following = source.read(1)
+                    following = read_char()
                     if following == "\n":
                         chars.append(following)
                     else:
