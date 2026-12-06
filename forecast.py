@@ -88,8 +88,8 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
 
 @contextmanager
 def _local_csv_source(source, compression="infer"):
-    if compression not in ("infer", "none", "gzip", "bz2", "xz", None):
-        raise ValueError("compression must be infer, none, gzip, bz2 or xz.")
+    if compression not in ("infer", "none", "gzip", "bz2", "xz", "zip", None):
+        raise ValueError("compression must be infer, none, gzip, bz2, xz or zip.")
     if compression is None:
         compression = "none"
     if not isinstance(source, (str, os.PathLike)) or (isinstance(source, str) and "://" in source):
@@ -108,7 +108,7 @@ def _local_csv_source(source, compression="infer"):
         finally:
             if descriptor is not None:
                 os.close(descriptor)
-        suffix = Path(source).suffix.lower() if compression == "infer" else {"none": "", "gzip": ".gz", "bz2": ".bz2", "xz": ".xz"}[compression]
+        suffix = Path(source).suffix.lower() if compression == "infer" else {"none": "", "gzip": ".gz", "bz2": ".bz2", "xz": ".xz", "zip": ".zip"}[compression]
         if suffix == ".gz":
             raw = stack.enter_context(gzip.GzipFile(fileobj=raw))
         elif suffix == ".bz2":
@@ -175,8 +175,8 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
     expected_columns = _validate_expected_columns(expected_columns)
     if max_columns is not None and (isinstance(max_columns, bool) or not isinstance(max_columns, int) or not 1 <= max_columns <= 10000):
         raise ValueError("max_columns must be an integer from 1 to 10000.")
-    if compression not in ("infer", "none", "gzip", "bz2", "xz", None):
-        raise ValueError("compression must be infer, none, gzip, bz2 or xz.")
+    if compression not in ("infer", "none", "gzip", "bz2", "xz", "zip", None):
+        raise ValueError("compression must be infer, none, gzip, bz2, xz or zip.")
     if not isinstance(strip_headers, bool):
         raise ValueError("strip_headers must be a boolean.")
     if strip_headers and any(key in options for key in ("header", "names")):
@@ -701,7 +701,7 @@ def main(argv=None):
     parser.add_argument("--quotechar", choices=(chr(34),chr(39)), default=chr(34), help="Input CSV quoting character; output dialect is unchanged")
     parser.add_argument("--decimal", choices=(".",","), default=".", help="Numeric decimal mark used by the input CSV")
     parser.add_argument("--strip-headers", action="store_true", help="Trim supplier column names before mapping and parsing; reject resulting collisions")
-    parser.add_argument("--input-compression", choices=("infer","none","gzip","bz2","xz"), default="infer", help="Override local CSV compression when filenames lack or misstate their suffix")
+    parser.add_argument("--input-compression", choices=("infer","none","gzip","bz2","xz","zip"), default="infer", help="Override local CSV compression when filenames lack or misstate their suffix")
     parser.add_argument("--max-input-columns", type=int, help="Reject raw source headers exceeding this column count (1..10000)")
     parser.add_argument("--expect-column", action="append", help="Require exact raw source headers in this order; repeat for each column")
     args = parser.parse_args(argv)
