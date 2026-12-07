@@ -23,3 +23,8 @@ def test_cli_forwards_missing_tokens_to_real_pandas(tmp_path,monkeypatch):
     try:m.main([str(path),'--keep-na-text','--na-value','MISSING'])
     except SystemExit:pass
     assert seen==[(['MISSING'],True)]
+
+
+def test_numeric_missing_tokens_follow_documented_pandas_matching():
+    frame=m._read_csv_input(StringIO('value\n0\n0.0\n00\n1\n'),keep_na_text=True,na_values=['0'])
+    assert frame['value'].iloc[:2].isna().all() and frame['value'].iloc[2]==0 and frame['value'].iloc[3]==1
