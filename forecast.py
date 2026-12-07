@@ -8,6 +8,7 @@ import gzip
 import bz2
 import lzma
 import codecs
+import unicodedata
 import io
 import csv
 import tempfile
@@ -171,7 +172,9 @@ def _validate_expected_columns(expected_columns):
     return list(expected_columns)
 
 
-def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False, **options):
+def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False, normalize_headers=False, **options):
+    if not isinstance(normalize_headers, bool):
+        raise ValueError("normalize_headers must be a boolean.")
     if not isinstance(keep_na_text, bool):
         raise ValueError("keep_na_text must be a boolean.")
     if max_header_chars is not None and (isinstance(max_header_chars, bool) or not isinstance(max_header_chars, int) or not 1 <= max_header_chars <= 16777216):
@@ -234,8 +237,14 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
             input_headers = [name.strip() for name in input_headers]
             if len(set(input_headers)) != len(input_headers):
                 raise ValueError("Stripping input headers would create duplicate column names.")
+        if normalize_headers:
+            if input_headers is None:
+                raise ValueError("Header normalization requires a local path or seekable stream, not a URL.")
+            input_headers = [unicodedata.normalize("NFC", name) for name in input_headers]
+            if len(set(input_headers)) != len(input_headers):
+                raise ValueError("Normalizing input headers would create duplicate column names.")
         try:
-            frame = pd.read_csv(csv_file, **({"keep_default_na": False} if keep_na_text else {}), **({"header": 0, "names": input_headers} if strip_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
+            frame = pd.read_csv(csv_file, **({"keep_default_na": False} if keep_na_text else {}), **({"header": 0, "names": input_headers} if strip_headers or normalize_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         frame = _rename_input_columns(frame, column_map)
@@ -473,9 +482,9 @@ def validate_history(history, minimum_rows=2):
     return ordered.sort_values("month").reset_index(drop=True)
 
 
-def load_sales_history(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False):
+def load_sales_history(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False, normalize_headers=False):
     """Load and validate monthly sales data, returning it in month order."""
-    frame = _read_csv_input(csv_file, delimiter, **({"keep_na_text": keep_na_text} if keep_na_text else {}),  **({"max_header_chars": max_header_chars} if max_header_chars is not None else {}),  **({"expected_columns": expected_columns} if expected_columns is not None else {}),  **({"max_columns": max_columns} if max_columns is not None else {}),  **({"compression": compression} if compression != "infer" else {}),  **({"strip_headers": True} if strip_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}))
+    frame = _read_csv_input(csv_file, delimiter, **({"normalize_headers": normalize_headers} if normalize_headers is not False else {}),  **({"keep_na_text": keep_na_text} if keep_na_text else {}),  **({"max_header_chars": max_header_chars} if max_header_chars is not None else {}),  **({"expected_columns": expected_columns} if expected_columns is not None else {}),  **({"max_columns": max_columns} if max_columns is not None else {}),  **({"compression": compression} if compression != "infer" else {}),  **({"strip_headers": True} if strip_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}))
     return validate_history(frame)
 
 
@@ -639,11 +648,11 @@ def select_history_window(history, lookback_periods=None):
     return history, available
 
 
-def forecast_sales(csv_file, horizon=1, delimiter=",", lookback_periods=None, backtest_periods=1000, max_rows=None, non_negative=False, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False):
+def forecast_sales(csv_file, horizon=1, delimiter=",", lookback_periods=None, backtest_periods=1000, max_rows=None, non_negative=False, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False, normalize_headers=False):
     if not isinstance(non_negative, bool):
         raise ValueError("non_negative must be a boolean.")
     try:
-        history = load_sales_history(csv_file, **({"keep_na_text": keep_na_text} if keep_na_text else {}),  **({"max_header_chars": max_header_chars} if max_header_chars is not None else {}),  **({"expected_columns": expected_columns} if expected_columns is not None else {}),  **({"max_columns": max_columns} if max_columns is not None else {}),  **({"compression": compression} if compression != "infer" else {}),  **({"strip_headers": True} if strip_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
+        history = load_sales_history(csv_file, **({"normalize_headers": normalize_headers} if normalize_headers is not False else {}),  **({"keep_na_text": keep_na_text} if keep_na_text else {}),  **({"max_header_chars": max_header_chars} if max_header_chars is not None else {}),  **({"expected_columns": expected_columns} if expected_columns is not None else {}),  **({"max_columns": max_columns} if max_columns is not None else {}),  **({"compression": compression} if compression != "infer" else {}),  **({"strip_headers": True} if strip_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"column_map": column_map} if column_map is not None else {}), **({"skip_initial_space": True} if skip_initial_space else {}), **({"expected_sha256": expected_sha256} if expected_sha256 is not None else {}), **({"max_bytes": max_bytes} if max_bytes is not None else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **({"max_rows": max_rows} if max_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
         history, available = select_history_window(history, lookback_periods)
         forecast = predict_sales_horizon(history, periods=horizon, **({"non_negative": True} if non_negative else {}))
         predicted_sales = float(forecast["predicted_sales"].iloc[0])
@@ -725,6 +734,7 @@ def main(argv=None):
     parser.add_argument("--expect-column", action="append", help="Require exact raw source headers in this order; repeat for each column")
     parser.add_argument("--max-header-chars", type=int, help="Bound decoded raw header plus leading blank prefix characters (1..16777216)")
     parser.add_argument("--keep-na-text", action="store_true", help="Preserve literal NA/N/A/NULL supplier text instead of pandas default missing-token conversion")
+    parser.add_argument("--normalize-headers", action="store_true", help="Normalize decoded input column names to Unicode NFC before aliases; reject collisions")
     args = parser.parse_args(argv)
     if args.max_header_chars is not None and not 1 <= args.max_header_chars <= 16777216:
         parser.error("--max-header-chars must be from 1 to 16777216")
@@ -746,7 +756,7 @@ def main(argv=None):
     if args.json or args.output:
         import json
         try:
-            history = load_sales_history(args.csv_file, **({"keep_na_text": args.keep_na_text} if args.keep_na_text else {}),  **({"max_header_chars": args.max_header_chars} if args.max_header_chars is not None else {}),  **({"expected_columns": args.expect_column} if args.expect_column is not None else {}),  **({"max_columns": args.max_input_columns} if args.max_input_columns is not None else {}),  **({"compression": args.input_compression} if args.input_compression != "infer" else {}),  **({"strip_headers": True} if args.strip_headers else {}), **({"decimal": args.decimal} if args.decimal != "." else {}), **({"quotechar": args.quotechar} if args.quotechar != chr(34) else {}), **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
+            history = load_sales_history(args.csv_file, **({"normalize_headers": args.normalize_headers} if args.normalize_headers else {}),  **({"keep_na_text": args.keep_na_text} if args.keep_na_text else {}),  **({"max_header_chars": args.max_header_chars} if args.max_header_chars is not None else {}),  **({"expected_columns": args.expect_column} if args.expect_column is not None else {}),  **({"max_columns": args.max_input_columns} if args.max_input_columns is not None else {}),  **({"compression": args.input_compression} if args.input_compression != "infer" else {}),  **({"strip_headers": True} if args.strip_headers else {}), **({"decimal": args.decimal} if args.decimal != "." else {}), **({"quotechar": args.quotechar} if args.quotechar != chr(34) else {}), **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}))
             history, available = select_history_window(history, args.lookback_periods)
             result = predict_sales_horizon(history, args.horizon, **({"non_negative": True} if args.non_negative else {}))
             payload = {"forecast": result.to_dict(orient="records"), "summary": summarize_forecast(history, result["predicted_sales"].iloc[0], **({"non_negative": True} if args.non_negative else {}), **({"backtest_periods": args.backtest_periods} if args.backtest_periods != 1000 else {}))}
@@ -761,7 +771,7 @@ def main(argv=None):
             return 0
         except (OSError, pd.errors.ParserError, ValueError) as exc:
             parser.exit(1, f"Error: {exc}\n")
-    return 0 if forecast_sales(args.csv_file, **({"keep_na_text": args.keep_na_text} if args.keep_na_text else {}),  **({"max_header_chars": args.max_header_chars} if args.max_header_chars is not None else {}),  **({"expected_columns": args.expect_column} if args.expect_column is not None else {}),  **({"max_columns": args.max_input_columns} if args.max_input_columns is not None else {}),  **({"compression": args.input_compression} if args.input_compression != "infer" else {}),  **({"strip_headers": True} if args.strip_headers else {}), **({"decimal": args.decimal} if args.decimal != "." else {}), **({"quotechar": args.quotechar} if args.quotechar != chr(34) else {}), **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), horizon=args.horizon, **({"non_negative": True} if args.non_negative else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}), **({"lookback_periods": args.lookback_periods} if args.lookback_periods is not None else {}), **({"backtest_periods": args.backtest_periods} if args.backtest_periods != 1000 else {})) is not None else 1
+    return 0 if forecast_sales(args.csv_file, **({"normalize_headers": args.normalize_headers} if args.normalize_headers else {}),  **({"keep_na_text": args.keep_na_text} if args.keep_na_text else {}),  **({"max_header_chars": args.max_header_chars} if args.max_header_chars is not None else {}),  **({"expected_columns": args.expect_column} if args.expect_column is not None else {}),  **({"max_columns": args.max_input_columns} if args.max_input_columns is not None else {}),  **({"compression": args.input_compression} if args.input_compression != "infer" else {}),  **({"strip_headers": True} if args.strip_headers else {}), **({"decimal": args.decimal} if args.decimal != "." else {}), **({"quotechar": args.quotechar} if args.quotechar != chr(34) else {}), **({"column_map": args.column_map} if args.column_map else {}), **({"skip_initial_space": True} if args.skip_initial_space else {}), **({"expected_sha256": args.expect_input_sha256} if args.expect_input_sha256 is not None else {}), **({"max_bytes": args.max_input_bytes} if args.max_input_bytes is not None else {}), **({"encoding": args.encoding} if args.encoding != "utf-8" else {}), horizon=args.horizon, **({"non_negative": True} if args.non_negative else {}), **({"max_rows": args.max_input_rows} if args.max_input_rows is not None else {}), **({"delimiter": delimiter} if delimiter != "," else {}), **({"lookback_periods": args.lookback_periods} if args.lookback_periods is not None else {}), **({"backtest_periods": args.backtest_periods} if args.backtest_periods != 1000 else {})) is not None else 1
 
 
 if __name__ == "__main__":
