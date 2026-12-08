@@ -346,6 +346,18 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         first = True
         started = False
         while True:
+            if header_admitted:
+                # Header parsing needs physical lines; body validation accepts
+                # blocks and must not retain whole data lines.
+                block = pending + "".join(characters)
+                while True:
+                    if block:
+                        if "\x00" in block:
+                            raise ValueError("CSV input must not contain NUL characters.")
+                        yield block
+                    block = source.read(65536)
+                    if not block:
+                        return
             chars = []
             while True:
                 char = pending or read_char()
