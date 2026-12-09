@@ -198,8 +198,8 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
         raise ValueError("compression must be infer, none, gzip, bz2, xz, zip or detect.")
     if not isinstance(strip_headers, bool):
         raise ValueError("strip_headers must be a boolean.")
-    if strip_headers and any(key in options for key in ("header", "names")):
-        raise ValueError("strip_headers controls header and names options.")
+    if (strip_headers or normalize_headers or casefold_headers) and any(key in options for key in ("header", "names")):
+        raise ValueError("Header transforms control header and names options.")
     if decimal not in (".", ","):
         raise ValueError("decimal must be a dot or comma.")
     if quotechar not in (chr(34), chr(39)):
