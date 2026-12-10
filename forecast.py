@@ -323,7 +323,7 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                 if char == quotechar:
                     state = "afterquote"
                 continue
-            if char not in " \t\r\n":
+            if char == delimiter or char not in " \t\r\n":
                 nonblank = True
             if state == "afterquote":
                 if char == quotechar:
@@ -416,7 +416,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if not chars:
                 return
             line = "".join(chars)
-            if not started and not line.strip():
+            if not started and not line.strip() and delimiter not in line:
                 continue
             started = True
             yield line
