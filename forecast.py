@@ -362,6 +362,13 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
         raise csv.Error("Unexpected end of quoted record")
     finish()
 
+def _admit_source_headers(headers):
+    if any(not name.strip() for name in headers):
+        raise ValueError("CSV column names must not be empty or whitespace-only.")
+    if len(headers) != len(set(headers)):
+        raise ValueError("CSV column names must be unique; duplicate headers are ambiguous.")
+
+
 def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_initial_space=False, max_rows=None, quotechar=chr(34), max_columns=None, expected_columns=None, max_header_chars=None, max_record_chars=None, max_field_chars=None):
     """Inspect original UTF-8 CSV headers without taking ownership of streams."""
     header_admitted = False
@@ -451,6 +458,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                     raise ValueError("CSV header does not match the expected ordered source columns.")
                 if max_columns is not None and len(headers) > max_columns:
                     raise ValueError("CSV input exceeds the configured column limit.")
+                _admit_source_headers(headers)
                 _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar, max_record_chars=max_record_chars, max_field_chars=max_field_chars)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
@@ -469,6 +477,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                 raise ValueError("CSV header does not match the expected ordered source columns.")
             if max_columns is not None and len(headers) > max_columns:
                 raise ValueError("CSV input exceeds the configured column limit.")
+            _admit_source_headers(headers)
             _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar, max_record_chars=max_record_chars, max_field_chars=max_field_chars)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
@@ -476,10 +485,6 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if binary:
                 source.detach()
             csv_file.seek(position)
-    if any(not name.strip() for name in headers):
-        raise ValueError("CSV column names must not be empty or whitespace-only.")
-    if len(headers) != len(set(headers)):
-        raise ValueError("CSV column names must be unique; duplicate headers are ambiguous.")
     return headers
 
 
