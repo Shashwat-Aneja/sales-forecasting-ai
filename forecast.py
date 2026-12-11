@@ -127,6 +127,9 @@ def _local_csv_source(source, compression="infer"):
                 members = [member for member in archive.infolist() if not member.is_dir()]
                 if len(members) != 1:
                     raise ValueError("ZIP CSV input must contain exactly one regular member.")
+                member_type = stat.S_IFMT(members[0].external_attr >> 16) if members[0].create_system == 3 else 0
+                if member_type not in (0, stat.S_IFREG):
+                    raise ValueError("ZIP CSV input member must be a regular file, not a symlink or special file.")
                 if members[0].flag_bits & 1:
                     raise ValueError("Encrypted ZIP CSV input is not supported.")
                 raw = stack.enter_context(archive.open(members[0]))
@@ -175,6 +178,39 @@ def _validate_expected_columns(expected_columns):
     if len(set(expected_columns)) != len(expected_columns):
         raise ValueError("expected_columns must contain unique names.")
     return list(expected_columns)
+
+
+def _detect_csv_encoding(source):
+    """Inspect a bounded binary prefix and restore the caller position."""
+    if not all(hasattr(source, name) for name in ("read", "seek", "tell")) or (hasattr(source, "seekable") and not source.seekable()):
+        raise ValueError("Encoding detection requires a seekable binary input, not a URL or text stream.")
+    position = source.tell()
+    prefix = bytearray()
+    try:
+        while len(prefix) < 4:
+            chunk = source.read(4 - len(prefix))
+            if not isinstance(chunk, bytes):
+                raise ValueError("Encoding detection requires a seekable binary input, not a URL or text stream.")
+            if len(chunk) > 4 - len(prefix):
+                raise ValueError("CSV stream read exceeded the requested prefix size.")
+            if not chunk:
+                break
+            prefix.extend(chunk)
+    except (EOFError, lzma.LZMAError, zlib.error) as exc:
+        raise ValueError("CSV input is corrupt or incomplete during encoding detection.") from exc
+    finally:
+        try:
+            source.seek(position)
+        except (EOFError, lzma.LZMAError, zlib.error) as exc:
+            raise ValueError("CSV input is corrupt or incomplete during encoding detection.") from exc
+    prefix = bytes(prefix)
+    if prefix.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        raise ValueError("UTF-32 CSV input is not supported; select a supported encoding explicitly.")
+    if prefix.startswith(b"\xef\xbb\xbf"):
+        return "utf-8-sig"
+    if prefix.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "utf-16"
+    return "utf-8"
 
 
 def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False, normalize_headers=False, na_values=None, max_record_chars=None, casefold_headers=False, input_columns=None, thousands=None, max_field_chars=None, **options):
@@ -227,7 +263,7 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 options[key] = {_source_column(name, column_map): value for name, value in options[key].items()}
     if not isinstance(skip_initial_space, bool):
         raise ValueError("skip_initial_space must be a boolean.")
-    if encoding not in ("utf-8", "utf-8-sig", "cp1252", "latin-1", "utf-16", "utf-16-le", "utf-16-be"):
+    if encoding not in ("utf-8", "utf-8-sig", "cp1252", "latin-1", "utf-16", "utf-16-le", "utf-16-be", "detect"):
         raise ValueError("Unsupported input encoding.")
     if max_rows is not None and (isinstance(max_rows, bool) or not isinstance(max_rows, int) or not 1 <= max_rows <= 10_000_000):
         raise ValueError("max_rows must be an integer from 1 to 10000000.")
@@ -242,6 +278,8 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
     if expected_sha256 is not None and (not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in expected_sha256)):
         raise ValueError("expected_sha256 must be a 64-character hexadecimal digest.")
     with _local_csv_source(csv_file, **({"compression": compression} if compression != "infer" else {})) as csv_file:
+        if encoding == "detect":
+            encoding = _detect_csv_encoding(csv_file)
         if expected_sha256 is not None:
             if not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in expected_sha256):
                 raise ValueError("expected_sha256 must be a 64-character hexadecimal digest.")
@@ -362,6 +400,13 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
         raise csv.Error("Unexpected end of quoted record")
     finish()
 
+def _admit_source_headers(headers):
+    if any(not name.strip() for name in headers):
+        raise ValueError("CSV column names must not be empty or whitespace-only.")
+    if len(headers) != len(set(headers)):
+        raise ValueError("CSV column names must be unique; duplicate headers are ambiguous.")
+
+
 def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_initial_space=False, max_rows=None, quotechar=chr(34), max_columns=None, expected_columns=None, max_header_chars=None, max_record_chars=None, max_field_chars=None):
     """Inspect original UTF-8 CSV headers without taking ownership of streams."""
     header_admitted = False
@@ -451,6 +496,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                     raise ValueError("CSV header does not match the expected ordered source columns.")
                 if max_columns is not None and len(headers) > max_columns:
                     raise ValueError("CSV input exceeds the configured column limit.")
+                _admit_source_headers(headers)
                 _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar, max_record_chars=max_record_chars, max_field_chars=max_field_chars)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
@@ -469,6 +515,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                 raise ValueError("CSV header does not match the expected ordered source columns.")
             if max_columns is not None and len(headers) > max_columns:
                 raise ValueError("CSV input exceeds the configured column limit.")
+            _admit_source_headers(headers)
             _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar, max_record_chars=max_record_chars, max_field_chars=max_field_chars)
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
@@ -476,10 +523,6 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if binary:
                 source.detach()
             csv_file.seek(position)
-    if any(not name.strip() for name in headers):
-        raise ValueError("CSV column names must not be empty or whitespace-only.")
-    if len(headers) != len(set(headers)):
-        raise ValueError("CSV column names must be unique; duplicate headers are ambiguous.")
     return headers
 
 
@@ -788,7 +831,7 @@ def main(argv=None):
     parser.add_argument("--backtest-periods", type=int, default=1000, help="Maximum recent held-out periods evaluated by rolling backtesting")
     parser.add_argument("--max-input-rows", type=int, help="Reject CSV files exceeding this raw row budget (1..10000000)")
     parser.add_argument("--non-negative", action="store_true", help="Clamp future and held-out trend predictions to zero")
-    parser.add_argument("--encoding", choices=("utf-8", "utf-8-sig", "cp1252", "latin-1", "utf-16", "utf-16-le", "utf-16-be"), default="utf-8", help="Input CSV text encoding; output encoding remains UTF-8")
+    parser.add_argument("--encoding", choices=("utf-8", "utf-8-sig", "cp1252", "latin-1", "utf-16", "utf-16-le", "utf-16-be", "detect"), default="utf-8", help="Input CSV text encoding; output encoding remains UTF-8")
     parser.add_argument("--max-input-bytes", type=int, help="Snapshot and bound each decompressed CSV input (1..67108864 bytes)")
     parser.add_argument("--expect-input-sha256", help="Require the main CSV input to match this SHA-256 of decompressed bytes")
     parser.add_argument("--skip-initial-space", action="store_true", help="Ignore spaces after delimiters consistently in headers and data")
