@@ -127,6 +127,9 @@ def _local_csv_source(source, compression="infer"):
                 members = [member for member in archive.infolist() if not member.is_dir()]
                 if len(members) != 1:
                     raise ValueError("ZIP CSV input must contain exactly one regular member.")
+                member_type = stat.S_IFMT(members[0].external_attr >> 16) if members[0].create_system == 3 else 0
+                if member_type not in (0, stat.S_IFREG):
+                    raise ValueError("ZIP CSV input member must be a regular file, not a symlink or special file.")
                 if members[0].flag_bits & 1:
                     raise ValueError("Encrypted ZIP CSV input is not supported.")
                 raw = stack.enter_context(archive.open(members[0]))
