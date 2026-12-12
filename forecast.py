@@ -323,6 +323,13 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 raise ValueError("Column projection requires a local path or seekable stream, not a URL.")
             if set(input_columns).difference(input_headers):
                 raise ValueError("A selected input column was not found after header transforms.")
+        if column_map and input_headers is not None and not any(key in options for key in ("header", "names")):
+            materialized_headers = [name for name in input_headers if input_columns is None or name in input_columns]
+            if set(column_map).difference(materialized_headers):
+                raise ValueError("A mapped source column was not found.")
+            mapped_headers = [column_map.get(name, name) for name in materialized_headers]
+            if len(set(mapped_headers)) != len(mapped_headers):
+                raise ValueError("Column mapping would create duplicate output columns.")
         try:
             frame = pd.read_csv(csv_file, **({"thousands": thousands} if thousands is not None else {}), **({"usecols": input_columns} if input_columns is not None else {}), **({"na_values": na_values} if na_values is not None else {}), **({"keep_default_na": False} if keep_na_text else {}), **({"header": 0, "names": input_headers} if strip_headers or normalize_headers or casefold_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
         except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
