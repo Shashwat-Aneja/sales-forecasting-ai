@@ -16,3 +16,16 @@ def test_alias_admission_uses_transformed_projected_source_names():
 def test_explicit_pandas_names_keep_existing_alias_semantics():
     frame=m._read_csv_input(StringIO('a,b\n1,2\n'),header=0,names=['x','y'],column_map={'x':'z'})
     assert frame.columns.tolist()==['z','y']
+
+@pytest.mark.parametrize('raw,options,mapping,expected',[
+ ('a, b\n1,2\n',{'skipinitialspace':True},{'b':'x'},['a','x']),
+ ('a,b\n1,2\n',{'usecols':['a']},{'a':'b'},['b']),
+ ('a,b\n1,2\n',{'index_col':0},{'b':'a'},['a']),
+ ('#ignored,foo\na,b\n1,2\n',{'comment':'#'},{'b':'x'},['a','x'])])
+def test_explicit_pandas_layout_options_keep_late_alias_admission(raw,options,mapping,expected):
+    frame=m._read_csv_input(StringIO(raw),column_map=mapping,**options)
+    assert frame.columns.tolist()==expected
+
+def test_combined_pandas_parse_dates_layout_retains_late_alias_validation():
+    frame=m._read_csv_input(StringIO('year,month\n2024,01\n'),parse_dates={'date':['year','month']},column_map={'date':'period'})
+    assert frame.columns.tolist()==['period'] and frame.period.dt.year.tolist()==[2024]
