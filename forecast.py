@@ -515,7 +515,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if not chars:
                 return
             line = "".join(chars)
-            if not started and not line.strip() and delimiter not in line:
+            if not started and not line.strip(" \t\r\n") and delimiter not in line:
                 continue
             started = True
             yield line
