@@ -185,3 +185,7 @@ ZIP CSV input rejects Unix symlink and special-file member types before opening 
 ### Decoded input size
 
 Use `max_decoded_chars` or `--max-decoded-chars` to cap text read by CSV validation after decompression and decoding. Includes the header, blank prefix and line endings as delivered by the decoder. This complements the byte limit. It does not bound decoder buffers or DataFrame memory. Disabled by default.
+
+### Manifest reconciliation
+
+Set `expected_records` or `--expected-records` to a nonnegative source record count to detect missing or extra records before pandas runs. Includes blank body records and unterminated tails, excludes the header and its blank prefix. Quoted newlines stay within their record. Omit to disable. Equal counts alone cannot verify content integrity.
