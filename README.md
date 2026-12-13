@@ -181,3 +181,11 @@ ZIP CSV input rejects Unix symlink and special-file member types before opening 
 --max-source-records N / max_records=N bounds all logical body records after the header, including blank records that pandas discards (1..10000000). CRLF is one terminator and quoted/escaped newlines stay inside a record. A nonempty unterminated tail counts once. This complements max_rows, which bounds nonblank data rows; it does not count the header or blank prefix before it. Requires a local path or seekable stream. Validation precedes pandas/model work and caller streams rewind on failure.
 
 --require-record-terminator / require_record_terminator=True rejects any nonempty raw logical body record that reaches EOF without an outside-quote CR/LF/CRLF terminator, including whitespace-only tails. This supports feeds that promise complete terminated records; it is not proof that an entire transfer is complete. Header-only files have no body record to check. Defaults continue accepting unterminated CSV records. Requires a local path or seekable stream. Validation precedes pandas/model work and caller streams rewind on failure.
+
+### Decoded input size
+
+Use `max_decoded_chars` or `--max-decoded-chars` to cap text read by CSV validation after decompression and decoding. Includes the header, blank prefix and line endings as delivered by the decoder. This complements the byte limit. It does not bound decoder buffers or DataFrame memory. Disabled by default.
+
+### Manifest reconciliation
+
+Set `expected_records` or `--expected-records` to a nonnegative source record count to detect missing or extra records before pandas runs. Includes blank body records and unterminated tails, excludes the header and its blank prefix. Quoted newlines stay within their record. Omit to disable. Equal counts alone cannot verify content integrity.
