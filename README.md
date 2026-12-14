@@ -189,3 +189,7 @@ Use `max_decoded_chars` or `--max-decoded-chars` to cap text read by CSV validat
 ### Manifest reconciliation
 
 Set `expected_records` or `--expected-records` to a nonnegative source record count to detect missing or extra records before pandas runs. Includes blank body records and unterminated tails, excludes the header and its blank prefix. Quoted newlines stay within their record. Omit to disable. Equal counts alone cannot verify content integrity.
+
+### Multi-file ZIP inputs
+
+Use `--zip-member reports/data.csv` or `zip_member="reports/data.csv"` to select one exact, case-sensitive entry in a local ZIP. No files are extracted. Missing, duplicate, directory and special-file selections fail. Existing byte limits and SHA-256 verification apply to the selected decompressed CSV. Without a selector the archive must still contain exactly one file.
