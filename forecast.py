@@ -30,7 +30,7 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= 64 * 1024 * 1024:
         raise ValueError("max_bytes must be an integer from 1 to 67108864.")
     def read_complete(source):
-        chunks = []
+        buffer = bytearray()
         units = 0
         kind = None
         encoder = None
@@ -50,14 +50,14 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
             units += len(encoded)
             if units > max_bytes:
                 raise ValueError("CSV input exceeds the configured decompressed byte limit.")
-            chunks.append(encoded)
+            buffer.extend(encoded)
         if encoder is not None:
             tail = encoder.encode("", final=True)
             units += len(tail)
-            chunks.append(tail)
+            buffer.extend(tail)
         if units > max_bytes:
             raise ValueError("CSV input exceeds the configured decompressed byte limit.")
-        return b"".join(chunks)
+        return bytes(buffer)
     if isinstance(csv_file, (str, os.PathLike)):
         path = Path(csv_file)
         if not path.is_file():
