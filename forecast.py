@@ -412,7 +412,10 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                 raise ValueError("CSV input exceeds the configured source record limit.")
         if nonblank:
             if fields != len(headers):
-                raise ValueError("CSV data records must have the same number of fields as the header.")
+                raise ValueError(
+                    "CSV data records must have the same number of fields as the header. "
+                    f"Source record {source_records} has {fields} field(s), expected {len(headers)}."
+                )
             count += 1
             if max_rows is not None and count > max_rows:
                 raise ValueError("CSV input exceeds the configured row limit.")
@@ -467,6 +470,11 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                     continue
             if char == delimiter:
                 fields += 1
+                if fields > len(headers):
+                    raise ValueError(
+                        "CSV data records must have the same number of fields as the header. "
+                        f"Source record {source_records + 1} exceeds {len(headers)} fields."
+                    )
                 state = "start"
             else:
                 state = "unquoted"
