@@ -193,3 +193,7 @@ Set `expected_records` or `--expected-records` to a nonnegative source record co
 ### Multi-file ZIP inputs
 
 Use `--zip-member reports/data.csv` or `zip_member="reports/data.csv"` to select one exact, case-sensitive entry in a local ZIP. No files are extracted. Missing, duplicate, directory and special-file selections fail. Existing byte limits and SHA-256 verification apply to the selected decompressed CSV. Without a selector the archive must still contain exactly one file.
+
+### Required source columns
+
+Use repeatable `--require-column` flags or `required_columns=["id", "amount"]` to require exact raw column names in any order, permitting extra columns. This check runs before data record validation, header transforms, projection and aliases. It does not select output columns. When combined with `expected_columns`, both conditions must hold. Requires a local path or seekable stream.
