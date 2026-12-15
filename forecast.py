@@ -282,9 +282,16 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
     column_map = _validate_column_map(column_map)
     if column_map:
         options = dict(options)
+        sources = {target: source for source, target in column_map.items()}
         for key in ("dtype", "converters"):
             if isinstance(options.get(key), dict):
-                options[key] = {_source_column(name, column_map): value for name, value in options[key].items()}
+                remapped = {}
+                for name, value in options[key].items():
+                    source_name = sources.get(name, name)
+                    if source_name in remapped:
+                        raise ValueError(f"Conflicting {key} entries for one mapped source column.")
+                    remapped[source_name] = value
+                options[key] = remapped
     if not isinstance(skip_initial_space, bool):
         raise ValueError("skip_initial_space must be a boolean.")
     if encoding not in ("utf-8", "utf-8-sig", "cp1252", "latin-1", "utf-16", "utf-16-le", "utf-16-be", "detect"):
