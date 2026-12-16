@@ -66,7 +66,7 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
         try:
             with opener(path, "rb") as source:
                 raw = read_complete(source)
-        except (EOFError, lzma.LZMAError, zlib.error) as exc:
+        except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error) as exc:
             raise ValueError("CSV input is corrupt or incomplete.") from exc
     else:
         if not all(hasattr(csv_file, name) for name in ("read", "seek", "tell")) or (hasattr(csv_file, "seekable") and not csv_file.seekable()):
@@ -74,7 +74,7 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
         position = csv_file.tell()
         try:
             raw = read_complete(csv_file)
-        except (EOFError, lzma.LZMAError, zlib.error) as exc:
+        except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error) as exc:
             raise ValueError("CSV input is corrupt or incomplete.") from exc
         finally:
             csv_file.seek(position)
@@ -214,12 +214,12 @@ def _detect_csv_encoding(source):
             if not chunk:
                 break
             prefix.extend(chunk)
-    except (EOFError, lzma.LZMAError, zlib.error) as exc:
+    except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error) as exc:
         raise ValueError("CSV input is corrupt or incomplete during encoding detection.") from exc
     finally:
         try:
             source.seek(position)
-        except (EOFError, lzma.LZMAError, zlib.error) as exc:
+        except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error) as exc:
             raise ValueError("CSV input is corrupt or incomplete during encoding detection.") from exc
     prefix = bytes(prefix)
     if prefix.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
@@ -387,7 +387,7 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 raise ValueError("Column mapping would create duplicate output columns.")
         try:
             frame = pd.read_csv(csv_file, **({"escapechar": escapechar} if escapechar is not None else {}), **({"thousands": thousands} if thousands is not None else {}), **({"usecols": input_columns} if input_columns is not None else {}), **({"na_values": na_values} if na_values is not None else {}), **({"keep_default_na": False} if keep_na_text else {}), **({"header": 0, "names": input_headers} if strip_headers or normalize_headers or casefold_headers else {}), **({"decimal": decimal} if decimal != "." else {}), **({"quotechar": quotechar} if quotechar != chr(34) else {}), **({"skipinitialspace": True} if skip_initial_space else {}), **({"encoding": encoding} if encoding != "utf-8" else {}), **options, **({"sep": delimiter} if delimiter != "," else {}))
-        except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
+        except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         frame = _rename_input_columns(frame, column_map)
         if max_rows is not None and len(frame) > max_rows:
@@ -605,7 +605,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                 if required_columns is not None and set(required_columns).difference(headers):
                     raise ValueError("CSV header is missing required source columns.")
                 _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar, max_record_chars=max_record_chars, max_field_chars=max_field_chars, escapechar=escapechar, max_records=max_records, require_record_terminator=require_record_terminator, expected_records=expected_records)
-        except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
+        except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
     else:
         if not all(hasattr(csv_file, name) for name in ("read", "seek", "tell")) or (hasattr(csv_file, "seekable") and not csv_file.seekable()):
@@ -626,7 +626,7 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if required_columns is not None and set(required_columns).difference(headers):
                 raise ValueError("CSV header is missing required source columns.")
             _validate_record_width(lines, headers, max_rows, delimiter, skip_initial_space, quotechar=quotechar, max_record_chars=max_record_chars, max_field_chars=max_field_chars, escapechar=escapechar, max_records=max_records, require_record_terminator=require_record_terminator, expected_records=expected_records)
-        except (EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
+        except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         finally:
             if binary:
