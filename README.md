@@ -197,3 +197,7 @@ Use `--zip-member reports/data.csv` or `zip_member="reports/data.csv"` to select
 ### Required source columns
 
 Use repeatable `--require-column` flags or `required_columns=["id", "amount"]` to require exact raw column names in any order, permitting extra columns. This check runs before data record validation, header transforms, projection and aliases. It does not select output columns. When combined with `expected_columns`, both conditions must hold. Requires a local path or seekable stream.
+
+### Japanese Windows CSV exports
+
+Use `--encoding cp932` or `encoding="cp932"` for Windows Japanese data. The reader decodes multibyte characters before interpreting delimiters. Byte limits and SHA-256 checks apply to decompressed encoded bytes. Detection remains BOM-based and does not guess CP932.
