@@ -201,3 +201,7 @@ Use repeatable `--require-column` flags or `required_columns=["id", "amount"]` t
 ### Japanese Windows CSV exports
 
 Use `--encoding cp932` or `encoding="cp932"` for Windows Japanese data. The reader decodes multibyte characters before interpreting delimiters. Byte limits and SHA-256 checks apply to decompressed encoded bytes. Detection remains BOM-based and does not guess CP932.
+
+### Reject blank body records
+
+Set `reject_blank_records=True` or pass `--reject-blank-records` to reject empty or space/tab-only logical body records, including a whitespace tail. Leading blank lines before the header remain allowed. Quoted empty fields, embedded line breaks and delimiter-only rows are data. The default still allows blank records. Requires a local path or seekable stream.
