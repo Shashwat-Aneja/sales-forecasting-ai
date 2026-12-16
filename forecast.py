@@ -379,7 +379,10 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
         # Only known layout-preserving pandas kwargs permit safe early admission.
         # Keep late validation for all other/unknown pandas options.
         if column_map and input_headers is not None and set(options).issubset({"dtype", "converters", "nrows"}):
-            materialized_headers = [name for name in input_headers if input_columns is None or name in input_columns]
+            # Keep source order while avoiding a scan of the entire
+            # projection for each input header.
+            selected = set(input_columns) if input_columns is not None else None
+            materialized_headers = [name for name in input_headers if selected is None or name in selected]
             if set(column_map).difference(materialized_headers):
                 raise ValueError("A mapped source column was not found.")
             mapped_headers = [column_map.get(name, name) for name in materialized_headers]
