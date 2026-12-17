@@ -524,6 +524,10 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if max_decoded_chars is not None:
                 size = min(size, max_decoded_chars - decoded + 1)
             chunk = source.read(size)
+            if not isinstance(chunk, str):
+                raise ValueError("CSV decoded stream must return text blocks.")
+            if len(chunk) > size:
+                raise ValueError("CSV decoded stream exceeded the requested block size.")
             decoded += len(chunk)
             if max_decoded_chars is not None and decoded > max_decoded_chars:
                 raise ValueError("CSV exceeds the decoded character limit.")
