@@ -205,3 +205,7 @@ Use `--encoding cp932` or `encoding="cp932"` for Windows Japanese data. The read
 ### Reject blank body records
 
 Set `reject_blank_records=True` or pass `--reject-blank-records` to reject empty or space/tab-only logical body records, including a whitespace tail. Leading blank lines before the header remain allowed. Quoted empty fields, embedded line breaks and delimiter-only rows are data. The default still allows blank records. Requires a local path or seekable stream.
+
+### One physical line per data record
+
+For line-oriented feeds use `single_line_records=True` or `--single-line-records`. Quoted or escaped CR and LF inside data records fail before pandas runs. CR, LF and CRLF record separators are accepted. Header rules are unchanged. Multiline data remains supported by default. Requires a local path or seekable stream.
