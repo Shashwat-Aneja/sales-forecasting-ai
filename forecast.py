@@ -30,7 +30,7 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
     if isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or not 1 <= max_bytes <= 64 * 1024 * 1024:
         raise ValueError("max_bytes must be an integer from 1 to 67108864.")
     def read_complete(source):
-        buffer = bytearray()
+        buffer = io.BytesIO()
         units = 0
         kind = None
         encoder = None
@@ -50,14 +50,15 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
             units += len(encoded)
             if units > max_bytes:
                 raise ValueError("CSV input exceeds the configured decompressed byte limit.")
-            buffer.extend(encoded)
+            buffer.write(encoded)
         if encoder is not None:
             tail = encoder.encode("", final=True)
             units += len(tail)
-            buffer.extend(tail)
+            buffer.write(tail)
         if units > max_bytes:
             raise ValueError("CSV input exceeds the configured decompressed byte limit.")
-        return bytes(buffer)
+        buffer.seek(0)
+        return buffer
     if isinstance(csv_file, (str, os.PathLike)):
         path = Path(csv_file)
         if not path.is_file():
@@ -78,13 +79,7 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
             raise ValueError("CSV input is corrupt or incomplete.") from exc
         finally:
             csv_file.seek(position)
-        if isinstance(raw, str):
-            raw = raw.encode(encoding)
-        if not isinstance(raw, bytes):
-            raise ValueError("CSV stream read must return bytes or text.")
-    if len(raw) > max_bytes:
-        raise ValueError("CSV input exceeds the configured decompressed byte limit.")
-    return io.BytesIO(raw)
+    return raw
 
 
 @contextmanager
