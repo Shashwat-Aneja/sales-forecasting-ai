@@ -421,10 +421,6 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
             source_records += 1
             if reject_blank_records and not nonblank:
                 raise ValueError(f"Blank CSV source record {source_records} is not allowed.")
-            if expected_records is not None and source_records > expected_records:
-                raise ValueError("CSV exceeds the expected record count.")
-            if max_records is not None and source_records > max_records:
-                raise ValueError("CSV input exceeds the configured source record limit.")
         if nonblank:
             if fields != len(headers):
                 raise ValueError(
@@ -440,6 +436,13 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                 skip_lf = False
                 if char == "\n":
                     continue
+            # After skipping the LF of a CRLF pair, even a blank line
+            # starts a new record. Do not scan an unbounded excess row.
+            if record_chars == 0:
+                if expected_records is not None and source_records >= expected_records:
+                    raise ValueError("CSV exceeds the expected record count.")
+                if max_records is not None and source_records >= max_records:
+                    raise ValueError("CSV input exceeds the configured source record limit.")
             if not escaped and state != "quoted" and char in "\r\n":
                 finish(terminated=True)
                 state, fields, nonblank = "start", 1, False
@@ -570,6 +573,8 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                     block = read_block(65536)
                     if not block:
                         return
+            # Keep at most one small batch of individual characters.
+            parts = []
             chars = []
             while True:
                 char = pending or read_char()
@@ -584,6 +589,9 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                 if char == "\x00":
                     raise ValueError("CSV headers must not contain NUL characters.")
                 chars.append(char)
+                if len(chars) == 4096:
+                    parts.append("".join(chars))
+                    chars.clear()
                 if char == "\r":
                     following = read_char()
                     if following == "\n":
@@ -594,9 +602,12 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                     break
                 if char == "\n":
                     break
-            if not chars:
+            if chars:
+                parts.append("".join(chars))
+            if not parts:
                 return
-            line = "".join(chars)
+            line = "".join(parts)
+            del parts, chars
             if not started and not line.strip(" \t\r\n") and delimiter not in line:
                 continue
             started = True
@@ -626,10 +637,14 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         if not all(hasattr(csv_file, name) for name in ("read", "seek", "tell")) or (hasattr(csv_file, "seekable") and not csv_file.seekable()):
             raise ValueError("CSV streams must be seekable for header validation.")
         position = csv_file.tell()
-        binary = isinstance(csv_file.read(0), bytes)
-        source = io.TextIOWrapper(csv_file, encoding=encoding, newline="") if binary else csv_file
+        wrapper = None
         try:
-            lines = header_lines(source)
+            probe = csv_file.read(0)
+            if not isinstance(probe, (str, bytes)) or probe or csv_file.tell() != position:
+                raise ValueError("CSV stream read(0) must return empty text or bytes without advancing.")
+            if isinstance(probe, bytes):
+                wrapper = io.TextIOWrapper(csv_file, encoding=encoding, newline="")
+            lines = header_lines(wrapper if wrapper is not None else csv_file)
             records = csv.reader(lines, delimiter=delimiter, skipinitialspace=skip_initial_space, quotechar=quotechar, escapechar=escapechar, strict=True)
             headers = next(records, [])
             header_admitted = True
@@ -644,9 +659,11 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         finally:
-            if binary:
-                source.detach()
-            csv_file.seek(position)
+            try:
+                if wrapper is not None:
+                    wrapper.detach()
+            finally:
+                csv_file.seek(position)
     return headers
 
 
