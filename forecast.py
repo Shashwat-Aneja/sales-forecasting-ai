@@ -421,10 +421,6 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
             source_records += 1
             if reject_blank_records and not nonblank:
                 raise ValueError(f"Blank CSV source record {source_records} is not allowed.")
-            if expected_records is not None and source_records > expected_records:
-                raise ValueError("CSV exceeds the expected record count.")
-            if max_records is not None and source_records > max_records:
-                raise ValueError("CSV input exceeds the configured source record limit.")
         if nonblank:
             if fields != len(headers):
                 raise ValueError(
@@ -440,6 +436,13 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                 skip_lf = False
                 if char == "\n":
                     continue
+            # After skipping the LF of a CRLF pair, even a blank line
+            # starts a new record. Do not scan an unbounded excess row.
+            if record_chars == 0:
+                if expected_records is not None and source_records >= expected_records:
+                    raise ValueError("CSV exceeds the expected record count.")
+                if max_records is not None and source_records >= max_records:
+                    raise ValueError("CSV input exceeds the configured source record limit.")
             if not escaped and state != "quoted" and char in "\r\n":
                 finish(terminated=True)
                 state, fields, nonblank = "start", 1, False
