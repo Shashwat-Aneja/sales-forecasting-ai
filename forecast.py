@@ -626,10 +626,14 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         if not all(hasattr(csv_file, name) for name in ("read", "seek", "tell")) or (hasattr(csv_file, "seekable") and not csv_file.seekable()):
             raise ValueError("CSV streams must be seekable for header validation.")
         position = csv_file.tell()
-        binary = isinstance(csv_file.read(0), bytes)
-        source = io.TextIOWrapper(csv_file, encoding=encoding, newline="") if binary else csv_file
+        wrapper = None
         try:
-            lines = header_lines(source)
+            probe = csv_file.read(0)
+            if not isinstance(probe, (str, bytes)) or probe or csv_file.tell() != position:
+                raise ValueError("CSV stream read(0) must return empty text or bytes without advancing.")
+            if isinstance(probe, bytes):
+                wrapper = io.TextIOWrapper(csv_file, encoding=encoding, newline="")
+            lines = header_lines(wrapper if wrapper is not None else csv_file)
             records = csv.reader(lines, delimiter=delimiter, skipinitialspace=skip_initial_space, quotechar=quotechar, escapechar=escapechar, strict=True)
             headers = next(records, [])
             header_admitted = True
@@ -644,9 +648,11 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
         except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         finally:
-            if binary:
-                source.detach()
-            csv_file.seek(position)
+            try:
+                if wrapper is not None:
+                    wrapper.detach()
+            finally:
+                csv_file.seek(position)
     return headers
 
 
