@@ -227,6 +227,9 @@ def _detect_csv_encoding(source):
 
 
 def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", max_bytes=None, expected_sha256=None, skip_initial_space=False, column_map=None, quotechar=chr(34), decimal=".", strip_headers=False, compression="infer", max_columns=None, expected_columns=None, max_header_chars=None, keep_na_text=False, normalize_headers=False, na_values=None, max_record_chars=None, casefold_headers=False, input_columns=None, thousands=None, max_field_chars=None, escapechar=None, max_records=None, require_record_terminator=False, max_decoded_chars=None, expected_records=None, zip_member=None, required_columns=None, reject_blank_records=False, single_line_records=False, **options):
+    # The source context ends here and all downstream checks need a frame.
+    if options.get("chunksize") is not None or options.get("iterator"):
+        raise ValueError("CSV input requires eager reading. Remove chunksize and iterator=True.")
     if not isinstance(single_line_records, bool):
         raise ValueError("single_line_records must be a boolean.")
     if not isinstance(reject_blank_records, bool):
