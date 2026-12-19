@@ -541,19 +541,24 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
                 raise ValueError("CSV exceeds the decoded character limit.")
             return chunk
 
-        characters = iter(())
+        chunk = ""
+        offset = 0
         header_chars = 0
+
         def read_char():
-            nonlocal characters
-            while True:
-                char = next(characters, None)
-                if char is not None:
-                    return char
-                read_size = min(65536, max_header_chars + 1) if max_header_chars is not None and not header_admitted else 65536
-                chunk = read_block(read_size)
+            nonlocal chunk, offset
+            if offset == len(chunk):
+                size = 65536
+                if max_header_chars is not None:
+                    size = min(size, max_header_chars - header_chars + 1)
+                chunk = read_block(size)
+                offset = 0
                 if not chunk:
                     return ""
-                characters = iter(chunk)
+            char = chunk[offset]
+            offset += 1
+            return char
+
         def count_header_char():
             nonlocal header_chars
             if not header_admitted:
@@ -567,7 +572,9 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if header_admitted:
                 # Header parsing needs physical lines; body validation accepts
                 # blocks and must not retain whole data lines.
-                block = pending + "".join(characters)
+                # Preserve CR lookahead without constructing a list of code points.
+                block = pending + chunk[offset:]
+                chunk = ""
                 while True:
                     if block:
                         if "\x00" in block:
