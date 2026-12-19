@@ -209,3 +209,7 @@ Set `reject_blank_records=True` or pass `--reject-blank-records` to reject empty
 ### One physical line per data record
 
 For line-oriented feeds use `single_line_records=True` or `--single-line-records`. Quoted or escaped CR and LF inside data records fail before pandas runs. CR, LF and CRLF record separators are accepted. Header rules are unchanged. Multiline data remains supported by default. Requires a local path or seekable stream.
+
+### Bare quotes in data fields
+
+Use `--reject-bare-quotes` or `reject_bare_quotes=True` to reject an unescaped quote character inside an unquoted body field. Errors identify the logical record and field. Doubled quotes inside quoted fields and configured backslash escapes remain valid. Header handling and default permissive behavior are unchanged. Requires a local path or seekable stream.
