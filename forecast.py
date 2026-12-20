@@ -441,8 +441,6 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                     f"Source record {source_records} has {fields} field(s), expected {len(headers)}."
                 )
             count += 1
-            if max_rows is not None and count > max_rows:
-                raise ValueError("CSV input exceeds the configured row limit.")
     for line in lines:
         for char in line:
             if skip_lf:
@@ -463,6 +461,10 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                 field_chars = 0
                 skip_lf = char == "\r"
                 continue
+            # A whitespace-only record can still be skipped. A delimiter
+            # (including a tab delimiter) always makes the row count.
+            if max_rows is not None and count >= max_rows and (char == delimiter or char not in " \t"):
+                raise ValueError("CSV input exceeds the configured row limit.")
             # Outside-quote terminators have already been consumed.
             if single_line_records and char in "\r\n":
                 raise ValueError(f"CSV source record {source_records + 1} spans multiple lines.")
