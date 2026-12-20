@@ -110,9 +110,15 @@ def _local_csv_source(source, compression="infer", zip_member=None, member_limit
             if descriptor is not None:
                 os.close(descriptor)
         if compression == "detect":
-            magic = raw.read(6)
+            magic = raw.read(10)
+            # BZh can also begin a column name. Check the level and
+            # first block marker (or end marker for an empty stream).
+            is_bzip2 = (
+                magic.startswith(b"BZh") and b"1" <= magic[3:4] <= b"9"
+                and magic[4:10] in (bytes.fromhex("314159265359"), bytes.fromhex("177245385090"))
+            )
             raw.seek(0)
-            suffix = (".gz" if magic.startswith(b"\x1f\x8b") else ".bz2" if magic.startswith(b"BZh") else ".xz" if magic.startswith(b"\xfd7zXZ\x00") else ".zip" if magic[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08") else "")
+            suffix = (".gz" if magic.startswith(b"\x1f\x8b") else ".bz2" if is_bzip2 else ".xz" if magic.startswith(b"\xfd7zXZ\x00") else ".zip" if magic[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08") else "")
         else:
             suffix = Path(source).suffix.lower() if compression == "infer" else {"none": "", "gzip": ".gz", "bz2": ".bz2", "xz": ".xz", "zip": ".zip"}[compression]
         if zip_member is not None and suffix != ".zip":
