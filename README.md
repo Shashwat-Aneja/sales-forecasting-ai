@@ -213,3 +213,7 @@ For line-oriented feeds use `single_line_records=True` or `--single-line-records
 ### Bare quotes in data fields
 
 Use `--reject-bare-quotes` or `reject_bare_quotes=True` to reject an unescaped quote character inside an unquoted body field. Errors identify the logical record and field. Doubled quotes inside quoted fields and configured backslash escapes remain valid. Header handling and default permissive behavior are unchanged. Requires a local path or seekable stream.
+
+### Allowed source columns
+
+Use repeated `--allow-column` flags or `allowed_columns=["id", "amount", "memo"]` to permit any subset in any order. Combine with `required_columns` for mandatory fields. Extra raw headers fail before data validation, renaming or projection, even when excluded from the output. Omit to disable. Requires a local file or seekable stream.
