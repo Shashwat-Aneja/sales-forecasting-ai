@@ -132,6 +132,10 @@ def _local_csv_source(source, compression="infer", zip_member=None, member_limit
         elif suffix == ".zip":
             try:
                 archive = stack.enter_context(zipfile.ZipFile(raw))
+                # ZipInfo.filename truncates at NUL, which can even
+                # disguise a regular member as a directory.
+                if any("\x00" in item.orig_filename for item in archive.infolist()):
+                    raise ValueError("ZIP member names must not contain NUL.")
                 members = [member for member in archive.infolist() if not member.is_dir()]
                 if zip_member is not None:
                     members = [item for item in members if item.orig_filename == zip_member]
