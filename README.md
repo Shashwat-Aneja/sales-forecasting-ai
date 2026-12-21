@@ -217,3 +217,7 @@ Use `--reject-bare-quotes` or `reject_bare_quotes=True` to reject an unescaped q
 ### Allowed source columns
 
 Use repeated `--allow-column` flags or `allowed_columns=["id", "amount", "memo"]` to permit any subset in any order. Combine with `required_columns` for mandatory fields. Extra raw headers fail before data validation, renaming or projection, even when excluded from the output. Omit to disable. Requires a local file or seekable stream.
+
+### Partial feed detection
+
+Use `--min-rows 10` (Python `min_rows=10`) to require at least ten loaded rows before domain filtering. Headers and skipped blank lines do not count. Pair with `--max-rows 10` for an exact batch size. Omit for no minimum.
