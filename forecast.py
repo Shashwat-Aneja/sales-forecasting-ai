@@ -160,6 +160,12 @@ def _local_csv_source(source, compression="infer", zip_member=None, member_limit
                 raise ValueError("ZIP CSV input is corrupt or uses unsupported compression.") from exc
         try:
             yield raw
+        except OSError as exc:
+            # BZ2Decompressor reports format errors without an errno.
+            # Keep actual filesystem errors available to callers.
+            if suffix != ".bz2" or exc.errno is not None or str(exc) != "Invalid data stream":
+                raise
+            raise ValueError("CSV input is corrupt or incomplete (bzip2).") from exc
         except zipfile.BadZipFile as exc:
             raise ValueError("ZIP CSV input is corrupt or incomplete.") from exc
 
