@@ -221,3 +221,7 @@ Use repeated `--allow-column` flags or `allowed_columns=["id", "amount", "memo"]
 ### Partial feed detection
 
 Use `--min-rows 10` (Python `min_rows=10`) to require at least ten loaded rows before domain filtering. Headers and skipped blank lines do not count. Pair with `--max-rows 10` for an exact batch size. Omit for no minimum.
+
+### Duplicate feed checks
+
+Use `--unique-by batch --unique-by item` (Python `unique_by=["batch", "item"]`) to require a unique pair on every parsed row before filtering. Use mapped names retained by projection. Missing and blank keys fail. Values compare after type inference, so numeric identifiers with leading zeros may coincide. Disabled by default.
