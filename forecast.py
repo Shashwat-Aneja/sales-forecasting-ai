@@ -35,9 +35,12 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
         kind = None
         encoder = None
         while units <= max_bytes:
-            chunk = source.read(min(65536, max_bytes + 1 - units))
+            size = min(65536, max_bytes + 1 - units)
+            chunk = source.read(size)
             if not isinstance(chunk, (str, bytes)):
                 raise ValueError("CSV stream read must return bytes or text.")
+            if len(chunk) > size:
+                raise ValueError("CSV snapshot exceeded the requested block size.")
             if kind is not None and type(chunk) is not kind:
                 raise ValueError("CSV stream read type must be consistent.")
             if kind is None:
