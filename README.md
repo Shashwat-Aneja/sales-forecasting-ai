@@ -225,3 +225,5 @@ Use `--min-rows 10` (Python `min_rows=10`) to require at least ten loaded rows b
 ### Duplicate feed checks
 
 Use `--unique-by batch --unique-by item` (Python `unique_by=["batch", "item"]`) to require a unique pair on every parsed row before filtering. Use mapped names retained by projection. Missing and blank keys fail. Values compare after type inference, so numeric identifiers with leading zeros may coincide. Disabled by default.
+
+Use `--text-column code` (Python `text_columns=["code"]`) to distinguish 001 from 1 during key checks. Repeat for multiple mapped columns. Missing-value rules still apply. Dedicated converters and explicit types cannot overlap these columns.
