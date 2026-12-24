@@ -229,3 +229,5 @@ Use `--unique-by batch --unique-by item` (Python `unique_by=["batch", "item"]`) 
 Use `--text-column code` (Python `text_columns=["code"]`) to distinguish 001 from 1 during key checks. Repeat for multiple mapped columns. Missing-value rules still apply. Dedicated converters and explicit types cannot overlap these columns.
 
 Use `--sorted-by batch --sorted-by sequence` (Python `sorted_by=["batch", "sequence"]`) to check nondecreasing order before filtering. Parsed numbers sort numerically and strings lexically. Equal keys pass. Missing or blank keys fail. Rows are never reordered.
+
+Use `--nonblank-column region` (Python `nonblank_columns=["region"]`) to require populated fields before filtering. Repeat for more mapped names. Missing and whitespace-only values fail, while repeated values and numeric zero pass. The configured NA policy applies.
