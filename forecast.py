@@ -428,7 +428,7 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 raise ValueError("A selected input column was not found after header transforms.")
         # Only known layout-preserving pandas kwargs permit safe early admission.
         # Keep late validation for all other/unknown pandas options.
-        if (column_map or text_columns or unique_by) and input_headers is not None and set(options).issubset({"dtype", "converters", "nrows"}):
+        if (column_map or sorted_by or text_columns or unique_by) and input_headers is not None and set(options).issubset({"dtype", "converters", "nrows"}):
             # Keep source order while avoiding a scan of the entire
             # projection for each input header.
             selected = set(input_columns) if input_columns is not None else None
@@ -438,6 +438,8 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
             mapped_headers = [column_map.get(name, name) for name in materialized_headers]
             if len(set(mapped_headers)) != len(mapped_headers):
                 raise ValueError("Column mapping would create duplicate output columns.")
+            if sorted_by and set(sorted_by).difference(mapped_headers):
+                raise ValueError("Sort columns must be present after mapping.")
             if unique_by and set(unique_by).difference(mapped_headers):
                 raise ValueError("CSV key columns must be present after mapping.")
         if text_columns:
