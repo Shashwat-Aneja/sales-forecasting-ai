@@ -477,9 +477,17 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 column = frame[name]
                 if column.isna().any() or any(isinstance(v, str) and not v.strip() for v in column):
                     raise ValueError("Sort columns must contain nonblank values.")
-            order = pd.MultiIndex.from_frame(frame[sorted_by])
-            if not order.is_monotonic_increasing:
-                raise ValueError("CSV rows are out of order for the requested sort columns.")
+            # Reuse the underlying arrays and retain only two key tuples.
+            keys = zip(*(frame[name].array for name in sorted_by))
+            previous = next(keys, None)
+            for position, key in enumerate(keys, start=2):
+                try:
+                    reversed_pair = key < previous
+                except TypeError as exc:
+                    raise ValueError(f"Incomparable CSV sort values at data row {position}.") from exc
+                if reversed_pair:
+                    raise ValueError(f"CSV rows are out of order at data row {position}.")
+                previous = key
         if min_rows is not None and len(frame) < min_rows:
             raise ValueError("CSV input falls short of the minimum row count.")
         if max_rows is not None and len(frame) > max_rows:
