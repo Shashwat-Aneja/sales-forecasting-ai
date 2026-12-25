@@ -430,7 +430,7 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 raise ValueError("A selected input column was not found after header transforms.")
         # Only known layout-preserving pandas kwargs permit safe early admission.
         # Keep late validation for all other/unknown pandas options.
-        if (column_map or sorted_by or text_columns or unique_by) and input_headers is not None and set(options).issubset({"dtype", "converters", "nrows"}):
+        if (column_map or nonblank_columns or sorted_by or text_columns or unique_by) and input_headers is not None and set(options).issubset({"dtype", "converters", "nrows"}):
             # Keep source order while avoiding a scan of the entire
             # projection for each input header.
             selected = set(input_columns) if input_columns is not None else None
@@ -440,6 +440,8 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
             mapped_headers = [column_map.get(name, name) for name in materialized_headers]
             if len(set(mapped_headers)) != len(mapped_headers):
                 raise ValueError("Column mapping would create duplicate output columns.")
+            if nonblank_columns and set(nonblank_columns).difference(mapped_headers):
+                raise ValueError("Nonblank columns must be present after mapping.")
             if sorted_by and set(sorted_by).difference(mapped_headers):
                 raise ValueError("Sort columns must be present after mapping.")
             if unique_by and set(unique_by).difference(mapped_headers):
@@ -463,29 +465,36 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
         except (gzip.BadGzipFile, EOFError, lzma.LZMAError, zlib.error, csv.Error) as exc:
             raise ValueError("CSV input is corrupt or incomplete, or its header exceeds parser limits.") from exc
         frame = _rename_input_columns(frame, column_map)
-        if nonblank_columns:
-            if set(nonblank_columns).difference(frame.columns):
-                raise ValueError("Nonblank columns must be present after mapping.")
-            for name in nonblank_columns:
-                column = frame[name]
-                if column.isna().any() or any(isinstance(v, str) and not v.strip() for v in column):
-                    raise ValueError("A required CSV field contains a missing or blank value.")
-        if unique_by is not None:
-            if set(unique_by).difference(frame.columns):
-                raise ValueError("CSV key columns must be present after mapping.")
-            for name in unique_by:
-                column = frame[name]
-                if column.isna().any() or any(isinstance(v, str) and not v.strip() for v in column):
-                    raise ValueError("CSV key columns must contain nonblank values.")
-            if frame.duplicated(subset=unique_by).any():
-                raise ValueError("CSV contains duplicate key combinations.")
+        if nonblank_columns or unique_by or sorted_by:
+            checked = set()
+
+            def require_values(names, absent, blank):
+                if set(names).difference(frame.columns):
+                    raise ValueError(absent)
+                for name in names:
+                    if name in checked:
+                        continue
+                    column = frame[name]
+                    if column.isna().any():
+                        raise ValueError(blank)
+                    # Numeric columns cannot contain whitespace-only strings.
+                    if not pd.api.types.is_numeric_dtype(column.dtype):
+                        if any(isinstance(v, str) and not v.strip() for v in column):
+                            raise ValueError(blank)
+                    checked.add(name)
+
+            if nonblank_columns:
+                require_values(nonblank_columns, "Nonblank columns must be present after mapping.",
+                               "A required CSV field contains a missing or blank value.")
+            if unique_by:
+                require_values(unique_by, "CSV key columns must be present after mapping.",
+                               "CSV key columns must contain nonblank values.")
+                if frame.duplicated(subset=unique_by).any():
+                    raise ValueError("CSV contains duplicate key combinations.")
+            if sorted_by:
+                require_values(sorted_by, "Sort columns must be present after mapping.",
+                               "Sort columns must contain nonblank values.")
         if sorted_by:
-            if set(sorted_by).difference(frame.columns):
-                raise ValueError("Sort columns must be present after mapping.")
-            for name in sorted_by:
-                column = frame[name]
-                if column.isna().any() or any(isinstance(v, str) and not v.strip() for v in column):
-                    raise ValueError("Sort columns must contain nonblank values.")
             # Reuse the underlying arrays and retain only two key tuples.
             keys = zip(*(frame[name].array for name in sorted_by))
             previous = next(keys, None)
