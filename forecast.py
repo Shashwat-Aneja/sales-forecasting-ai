@@ -135,30 +135,35 @@ def _local_csv_source(source, compression="infer", zip_member=None, member_limit
         elif suffix == ".zip":
             try:
                 archive = stack.enter_context(zipfile.ZipFile(raw))
-                # ZipInfo.filename truncates at NUL, which can even
-                # disguise a regular member as a directory.
-                if any("\x00" in item.orig_filename for item in archive.infolist()):
-                    raise ValueError("ZIP member names must not contain NUL.")
-                members = [member for member in archive.infolist() if not member.is_dir()]
-                if zip_member is not None:
-                    members = [item for item in members if item.orig_filename == zip_member]
-                    if len(members) != 1:
+                # Scan every original name, even after a match. ZipInfo
+                # truncates at NUL and is_dir can fail on an empty name.
+                selected = None
+                matches = 0
+                for candidate in archive.infolist():
+                    if not candidate.orig_filename or "\x00" in candidate.orig_filename:
+                        raise ValueError("ZIP member names must be nonempty and free of NUL.")
+                    if candidate.is_dir():
+                        continue
+                    if zip_member is None or candidate.orig_filename == zip_member:
+                        matches += 1
+                        selected = candidate
+                if matches != 1:
+                    if zip_member is not None:
                         raise ValueError("zip_member must match exactly one non-directory entry.")
-                if len(members) != 1:
                     raise ValueError("ZIP CSV input must contain exactly one regular member.")
-                member_type = stat.S_IFMT(members[0].external_attr >> 16) if members[0].create_system == 3 else 0
+                member_type = stat.S_IFMT(selected.external_attr >> 16) if selected.create_system == 3 else 0
                 # is_dir() only checks for a trailing slash. The DOS
                 # directory and volume-label bits can also mark non-files.
-                non_file = members[0].external_attr & (0x10 | 0x08)
+                non_file = selected.external_attr & (0x10 | 0x08)
                 if non_file or member_type not in (0, stat.S_IFREG):
                     raise ValueError("ZIP CSV input member must be a regular file, not a symlink or special file.")
-                if members[0].flag_bits & 1:
+                if selected.flag_bits & 1:
                     raise ValueError("Encrypted ZIP CSV input is not supported.")
                 # A fast rejection only. The downstream snapshot still
                 # enforces the limit on bytes actually read.
-                if member_limit is not None and members[0].file_size > member_limit:
+                if member_limit is not None and selected.file_size > member_limit:
                     raise ValueError("CSV input exceeds the configured decompressed byte limit.")
-                raw = stack.enter_context(archive.open(members[0]))
+                raw = stack.enter_context(archive.open(selected))
             except (zipfile.BadZipFile, NotImplementedError) as exc:
                 raise ValueError("ZIP CSV input is corrupt or uses unsupported compression.") from exc
         try:
