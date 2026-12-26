@@ -598,7 +598,7 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
                     state = "quoted"
                     continue
                 if char != delimiter:
-                    raise csv.Error("Expected delimiter after closing quote")
+                    raise ValueError(f"CSV input is corrupt or incomplete at source record {source_records + 1}, field {fields}. Expected delimiter after closing quote.") from csv.Error("Expected delimiter after closing quote")
             elif state == "start":
                 if skip_initial_space and char == " ":
                     continue
@@ -616,9 +616,9 @@ def _validate_record_width(lines, headers, max_rows, delimiter=",", skip_initial
             else:
                 state = "unquoted"
     if escaped:
-        raise csv.Error("Unexpected end of escaped record")
+        raise ValueError(f"CSV input is corrupt or incomplete at source record {source_records + 1}, field {fields}. Unexpected end of escaped record.") from csv.Error("Unexpected end of escaped record")
     if state == "quoted":
-        raise csv.Error("Unexpected end of quoted record")
+        raise ValueError(f"CSV input is corrupt or incomplete at source record {source_records + 1}, field {fields}. Unexpected end of quoted record.") from csv.Error("Unexpected end of quoted record")
     finish()
     if expected_records is not None and source_records != expected_records:
         raise ValueError("CSV falls short of the expected record count.")
