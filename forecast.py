@@ -101,7 +101,7 @@ def _local_csv_source(source, compression="infer", zip_member=None, member_limit
             raise ValueError("Explicit compression requires a local file path.")
         yield source
         return
-    source = os.path.expanduser(os.fspath(source))
+    source = os.path.expanduser(os.fsdecode(source))
     descriptor = os.open(source, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
     with ExitStack() as stack:
         try:
