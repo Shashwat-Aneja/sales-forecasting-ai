@@ -231,3 +231,7 @@ Use `--text-column code` (Python `text_columns=["code"]`) to distinguish 001 fro
 Use `--sorted-by batch --sorted-by sequence` (Python `sorted_by=["batch", "sequence"]`) to check nondecreasing order before filtering. Parsed numbers sort numerically and strings lexically. Equal keys pass. Missing or blank keys fail. Rows are never reordered.
 
 Use `--nonblank-column region` (Python `nonblank_columns=["region"]`) to require populated fields before filtering. Repeat for more mapped names. Missing and whitespace-only values fail, while repeated values and numeric zero pass. The configured NA policy applies.
+
+### Line-oriented headers
+
+Use `--single-line-header` (Python `single_line_header=True`) to reject quoted or escaped newlines in the header. Leading blank lines and multiline data remain valid. Combine with `--single-line-records` to restrict both. The default permits multiline headers.
