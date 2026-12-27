@@ -773,6 +773,13 @@ def _reject_duplicate_headers(csv_file, delimiter=",", encoding="utf-8", skip_in
             if not isinstance(probe, (str, bytes)) or probe or csv_file.tell() != position:
                 raise ValueError("CSV stream read(0) must return empty text or bytes without advancing.")
             if isinstance(probe, bytes):
+                # Minimal read/seek/tell providers can still use a bounded
+                # snapshot. Direct decoding needs the binary I/O protocol.
+                methods = ("readable", "writable", "seekable")
+                if (not all(callable(getattr(csv_file, name, None)) for name in methods)
+                        or not hasattr(csv_file, "closed") or not csv_file.readable()):
+                    raise ValueError("Binary CSV streams require a readable binary IO object "
+                                     "or max_bytes for a bounded snapshot.")
                 wrapper = io.TextIOWrapper(csv_file, encoding=encoding, newline="")
             lines = header_lines(wrapper if wrapper is not None else csv_file)
             records = csv.reader(lines, delimiter=delimiter, skipinitialspace=skip_initial_space, quotechar=quotechar, escapechar=escapechar, strict=True)
