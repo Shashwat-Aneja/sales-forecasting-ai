@@ -50,6 +50,9 @@ def _snapshot_csv_input(csv_file, max_bytes, encoding):
             if not chunk:
                 break
             encoded = encoder.encode(chunk, final=False) if encoder is not None else chunk
+            # CP932 maps several distinct Unicode characters to the same bytes.
+            if encoder is not None and encoding == "cp932" and encoded.decode(encoding) != chunk:
+                raise ValueError("CSV text cannot round-trip through cp932. Use UTF-8 or original bytes.")
             units += len(encoded)
             if units > max_bytes:
                 raise ValueError("CSV input exceeds the configured decompressed byte limit.")
