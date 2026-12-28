@@ -235,3 +235,7 @@ Use `--nonblank-column region` (Python `nonblank_columns=["region"]`) to require
 ### Line-oriented headers
 
 Use `--single-line-header` (Python `single_line_header=True`) to reject quoted or escaped newlines in the header. Leading blank lines and multiline data remain valid. Combine with `--single-line-records` to restrict both. The default permits multiline headers.
+
+Use --encoding gb18030 (Python encoding="gb18030") for Chinese CSV exports. Byte limits and digest checks apply to the encoded bytes. Select this encoding explicitly because these files may have no signature.
+
+Use --reject-controls (Python reject_controls=True) to reject C0 and C1 controls and DEL anywhere in a CSV, including quoted fields. Tabs, carriage returns and line feeds remain permitted. The default is unchanged.
