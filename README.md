@@ -241,3 +241,5 @@ Use --encoding gb18030 (Python encoding="gb18030") for Chinese CSV exports. Byte
 Use --reject-controls (Python reject_controls=True) to reject C0 and C1 controls and DEL anywhere in a CSV, including quoted fields. Tabs, carriage returns and line feeds remain permitted. The default is unchanged.
 
 Use --round-trip-floats (Python round_trip_floats). Ask the pandas C parser to round-trip floating-point values. This preserves exported binary64 precision, not arbitrary decimal precision. For identifiers or exact decimal strings use text columns instead.
+
+Use --finite-column (Python finite_columns). Repeat for each mapped column that must contain real, finite numbers. Validation uses loaded values without changing column types. Blank, boolean, nonnumeric and infinite values fail.
