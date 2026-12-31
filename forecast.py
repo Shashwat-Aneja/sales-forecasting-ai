@@ -514,7 +514,10 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 for name in finite_columns:
                     for row, value in enumerate(frame[name], 1):
                         try:
-                            valid = not isinstance(value, (bool, complex)) and math.isfinite(float(value))
+                            valid = (pd.api.types.is_scalar(value)
+                                     and not pd.api.types.is_bool(value)
+                                     and not pd.api.types.is_complex(value)
+                                     and math.isfinite(float(value)))
                         except (TypeError, ValueError, OverflowError):
                             valid = False
                         if not valid:
