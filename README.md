@@ -245,3 +245,7 @@ Use --round-trip-floats (Python round_trip_floats). Ask the pandas C parser to r
 Use --finite-column (Python finite_columns). Repeat for each mapped column that must contain real, finite numbers. Validation uses loaded values without changing column types. Blank, boolean, nonnumeric and infinite values fail.
 
 Use --grouped-by (Python grouped_by). Repeat to form a composite key after column mapping. Each nonblank key must occupy one contiguous run. Groups may appear in any order. Memory scales with the number of distinct keys.
+
+Use --iso-date (Python iso_dates). Repeat for mapped columns requiring a real Gregorian date in strict YYYY-MM-DD form. Values remain unchanged. Empty or missing fields fail.
+
+Use --within-group-order (Python within_group_order). Combine with --grouped-by. Repeat for ascending composite sort fields within each group. Equal keys are allowed and the order resets between groups. Global --sorted-by checks still apply if supplied.
