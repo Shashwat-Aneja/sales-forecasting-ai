@@ -454,7 +454,7 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
                 raise ValueError("A selected input column was not found after header transforms.")
         # Only known layout-preserving pandas kwargs permit safe early admission.
         # Keep late validation for all other/unknown pandas options.
-        if (column_map or nonblank_columns or sorted_by or text_columns or unique_by) and input_headers is not None and set(options).issubset({"dtype", "converters", "nrows"}):
+        if (finite_columns or grouped_by or column_map or nonblank_columns or sorted_by or text_columns or unique_by) and input_headers is not None and set(options).issubset({"dtype", "converters", "nrows"}):
             # Keep source order while avoiding a scan of the entire
             # projection for each input header.
             selected = set(input_columns) if input_columns is not None else None
@@ -464,6 +464,10 @@ def _read_csv_input(csv_file, delimiter=",", max_rows=None, encoding="utf-8", ma
             mapped_headers = [column_map.get(name, name) for name in materialized_headers]
             if len(set(mapped_headers)) != len(mapped_headers):
                 raise ValueError("Column mapping would create duplicate output columns.")
+            if finite_columns and set(finite_columns).difference(mapped_headers):
+                raise ValueError("Numeric columns must be present after mapping.")
+            if grouped_by and set(grouped_by).difference(mapped_headers):
+                raise ValueError("Grouping columns must be present after mapping.")
             if nonblank_columns and set(nonblank_columns).difference(mapped_headers):
                 raise ValueError("Nonblank columns must be present after mapping.")
             if sorted_by and set(sorted_by).difference(mapped_headers):
