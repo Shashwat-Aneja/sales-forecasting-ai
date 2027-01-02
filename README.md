@@ -249,3 +249,7 @@ Use --grouped-by (Python grouped_by). Repeat to form a composite key after colum
 Use --iso-date (Python iso_dates). Repeat for mapped columns requiring a real Gregorian date in strict YYYY-MM-DD form. Values remain unchanged. Empty or missing fields fail.
 
 Use --within-group-order (Python within_group_order). Combine with --grouped-by. Repeat for ascending composite sort fields within each group. Equal keys are allowed and the order resets between groups. Global --sorted-by checks still apply if supplied.
+
+Use --offset-timestamp (Python offset_timestamps). Repeat for columns containing YYYY-MM-DDTHH:MM:SS, optional fractional seconds (1–6 digits), and Z or ±HH:MM. Local timestamps without offsets and invalid dates fail. Original strings are preserved.
+
+Use --max-group-rows (Python max_group_rows). Use with --grouped-by to reject any contiguous batch exceeding this positive number of loaded rows. Composite keys reset the counter whenever the key changes. The overall row limit remains independent.
